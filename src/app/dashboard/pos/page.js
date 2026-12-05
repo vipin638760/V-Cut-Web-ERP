@@ -2732,31 +2732,30 @@ export default function POSPage() {
                     }}>
                       {hasStaff ? "Stylist" : "Pick"}
                     </span>
-                    <select
+                    <SearchSelect
                       value={item.staffId}
-                      onChange={e => updateCartStaff(item.cartId, e.target.value)}
-                      style={{
-                        flex: 1, minWidth: 0,
+                      onChange={(v) => updateCartStaff(item.cartId, v)}
+                      options={[
+                        ...(loanableStaffGroups.length ? [{ value: "__hdr_here", label: "This branch", disabled: true }] : []),
+                        ...branchStaff.map(s => ({ value: s.id, label: s.name })),
+                        ...loanableStaffGroups.flatMap(g => [
+                          { value: `__hdr_${g.home_branch_id}`, label: `Borrow · ${g.home_branch_name}`, disabled: true },
+                          ...g.staff.map(s => ({ value: s.id, label: s.name })),
+                        ]),
+                      ]}
+                      placeholder="— Select stylist —"
+                      allowEmpty
+                      minWidth={0}
+                      ariaLabel="Select stylist"
+                      style={{ flex: 1, minWidth: 0 }}
+                      buttonStyle={{
                         background: "var(--bg2)",
                         border: `1px solid ${hasStaff ? "rgba(var(--accent-rgb),0.35)" : "rgba(248,113,113,0.35)"}`,
-                        borderRadius: 8,
-                        padding: "10px 12px",
+                        borderRadius: 8, padding: "10px 12px",
                         color: hasStaff ? "var(--accent)" : "var(--text3)",
-                        fontSize: 13, fontWeight: 700,
-                        outline: "none", cursor: "pointer",
-                        height: 42, boxSizing: "border-box",
-                        WebkitAppearance: "menulist", appearance: "menulist",
-                      }}>
-                      <option value="">— Select stylist —</option>
-                      <optgroup label="This branch">
-                        {branchStaff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                      </optgroup>
-                      {loanableStaffGroups.map(g => (
-                        <optgroup key={g.home_branch_id} label={`Borrow · ${g.home_branch_name}`}>
-                          {g.staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                        </optgroup>
-                      ))}
-                    </select>
+                        fontSize: 13, fontWeight: 700, height: 42,
+                      }}
+                    />
                   </div>
                 </div>
               );

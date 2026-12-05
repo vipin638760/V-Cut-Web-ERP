@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useCallback, useRef, memo } from "react";
+import { useState, useEffect, useCallback, useRef, useId, memo } from "react";
 import { createPortal } from "react-dom";
 
 // Shared hook for SearchSelect / BranchSelect: captures an anchor element's
@@ -911,6 +911,131 @@ export function SearchSelect({
           <polyline points="6 9 12 15 18 9" />
         </svg>
       </button>
+      {panel}
+    </div>
+  );
+}
+
+// Type-or-pick combobox — a free-text input with a filtered suggestion list.
+// Unlike SearchSelect (pick-only), the typed text IS the value, so it works for
+// fields like a staff name where you may choose an existing entry OR type a new
+// one. `value`/`onChange` carry the raw text. `options` ([{ value, label }]) are
+// the suggestions; picking one sets the text to its label (and fires onPick with
+// its value, if provided). Dropdown is portalled so a modal's overflow never
+// clips it.
+export function Combobox({
+  value = "",
+  onChange,
+  onPick = null,
+  options = [],
+  placeholder = "Type or select…",
+  disabled = false,
+  minWidth = 0,
+  style,
+  inputStyle = null,
+  ariaLabel = "Combobox",
+  maxItems = 50,
+}) {
+  const [open, setOpen] = useState(false);
+  const [focusIdx, setFocusIdx] = useState(-1);
+  const wrapRef = useRef(null);
+  const inputRef = useRef(null);
+  const panelRef = useRef(null);
+  const listId = useId();
+  const rect = useAnchorRect(inputRef, open);
+
+  const q = (value || "").trim().toLowerCase();
+  const filtered = options
+    .filter(o => !q || (o.label || "").toLowerCase().includes(q))
+    .slice(0, maxItems);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e) => {
+      const inWrap = wrapRef.current && wrapRef.current.contains(e.target);
+      const inPanel = panelRef.current && panelRef.current.contains(e.target);
+      if (!inWrap && !inPanel) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [open]);
+
+  const pick = (o) => {
+    onChange(o.label);
+    if (onPick) onPick(o.value, o);
+    setOpen(false);
+    setFocusIdx(-1);
+  };
+
+  const onKey = (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setFocusIdx(i => Math.min(i + 1, filtered.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setFocusIdx(i => Math.max(i - 1, 0)); }
+    else if (e.key === "Enter") { if (open && focusIdx >= 0 && filtered[focusIdx]) { e.preventDefault(); pick(filtered[focusIdx]); } }
+    else if (e.key === "Escape") { setOpen(false); setFocusIdx(-1); }
+  };
+
+  const panel = open && filtered.length > 0 && rect && typeof document !== "undefined" ? createPortal(
+    <div
+      ref={panelRef}
+      id={listId}
+      role="listbox"
+      style={{
+        position: "fixed",
+        top: rect.above ? Math.max(8, rect.buttonTop - 4) : rect.top + 4,
+        left: rect.left, width: rect.width, zIndex: 2000,
+        transform: rect.above ? "translateY(-100%)" : "none",
+        background: "var(--bg2)", border: "1px solid var(--border2)", borderRadius: 10,
+        boxShadow: "0 16px 40px rgba(0,0,0,0.4)", overflow: "hidden",
+        maxHeight: 280, overflowY: "auto",
+      }}
+    >
+      {filtered.map((o, i) => {
+        const isFoc = i === focusIdx;
+        return (
+          <div
+            key={`${o.value}__${i}`}
+            role="option"
+            aria-selected={isFoc}
+            onMouseEnter={() => setFocusIdx(i)}
+            onMouseDown={(e) => { e.preventDefault(); pick(o); }}
+            style={{
+              padding: "9px 12px", fontSize: 13, cursor: "pointer",
+              color: "var(--text)", background: isFoc ? "var(--bg4)" : "transparent",
+              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8,
+            }}
+          >
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.label}</span>
+          </div>
+        );
+      })}
+    </div>,
+    document.body
+  ) : null;
+
+  return (
+    <div ref={wrapRef} style={{ position: "relative", minWidth, ...style }}>
+      <input
+        ref={inputRef}
+        type="text"
+        value={value}
+        disabled={disabled}
+        aria-label={ariaLabel}
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        placeholder={placeholder}
+        onChange={e => { onChange(e.target.value); setOpen(true); setFocusIdx(-1); }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={onKey}
+        style={{
+          width: "100%", padding: "12px 16px", borderRadius: 10,
+          border: "2px solid var(--input-border)", background: "var(--bg2)",
+          color: "var(--text)", fontSize: 15, fontFamily: "var(--font-outfit)",
+          outline: "none", transition: "all .3s",
+          ...(inputStyle || {}),
+        }}
+      />
       {panel}
     </div>
   );

@@ -10,7 +10,7 @@ import {
   getStaffSalaryForMonth
 } from "@/lib/calculations";
 import { MONTHS } from "@/lib/constants";
-import { Icon, IconBtn, Pill, Card, PeriodWidget, TH, TD, StatCard, ProgressBar, Modal, BranchSelect, SearchSelect, useConfirm, useToast, useSort } from "@/components/ui";
+import { Icon, IconBtn, Pill, Card, PeriodWidget, TH, TD, StatCard, ProgressBar, Modal, BranchSelect, SearchSelect, Combobox, useConfirm, useToast, useSort } from "@/components/ui";
 import AttendanceCalendarModal from "@/components/AttendanceCalendarModal";
 
 
@@ -505,7 +505,17 @@ export default function StaffPage() {
       <Modal isOpen={showForm} onClose={() => setShowForm(false)} title={editId ? "Edit Staff Details" : "Register New Staff"}>
         {!isAdmin && <div style={{ fontSize: 11, color: "var(--red)", marginBottom: 16 }}>âš ï¸ Salary & Incentive % require Admin.</div>}
         <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <FormField label="Full Name"><input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Enter name" /></FormField>
+          <SectionLabel>Identity</SectionLabel>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <label style={{ fontSize: 12, color: "var(--text2)", fontWeight: 700, textTransform: "capitalize", letterSpacing: 1 }}>Full Name</label>
+            <Combobox
+              value={form.name}
+              onChange={(v) => setForm({ ...form, name: v })}
+              options={staff.map(s => ({ value: s.id, label: s.name }))}
+              placeholder="Type or pick a name…"
+              ariaLabel="Staff full name"
+            />
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 6, justifyContent: "flex-end" }}>
               <label style={{ fontSize: 12, color: "var(--text2)", fontWeight: 700, textTransform: "capitalize", letterSpacing: 1 }}>Branch</label>
@@ -540,6 +550,7 @@ export default function StaffPage() {
 
           {isAdmin && (
             <>
+              <SectionLabel>Compensation</SectionLabel>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
                 <FormField label="Monthly Salary (â‚¹)"><input type="number" value={form.salary} onChange={e => { setForm({ ...form, salary: e.target.value }); setIncrement(""); }} placeholder="30000" /></FormField>
                 <FormField label="Incentive %"><input type="number" value={form.incentive_pct} onChange={e => setForm({ ...form, incentive_pct: e.target.value })} placeholder="10" /></FormField>
@@ -577,8 +588,9 @@ export default function StaffPage() {
             </>
           )}
           
+          <SectionLabel>Target &amp; Dates</SectionLabel>
           <FormField label="Monthly Billing Target (â‚¹)"><input type="number" value={form.target} onChange={e => setForm({ ...form, target: e.target.value })} placeholder="60000" /></FormField>
-          
+
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
             <FormField label="Joining Date *"><input type="date" required value={form.join} onChange={e => setForm({ ...form, join: e.target.value })} /></FormField>
             <FormField label="Exit Date (Opt)"><input type="date" value={form.exit_date} onChange={e => setForm({ ...form, exit_date: e.target.value })} /></FormField>
@@ -1075,6 +1087,15 @@ export default function StaffPage() {
 }
 
 // â”€â”€ Sub-components â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+function SectionLabel({ children }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 2, marginBottom: -8 }}>
+      <span style={{ fontSize: 11, fontWeight: 800, color: "var(--text3)", letterSpacing: 1.4, textTransform: "uppercase", whiteSpace: "nowrap" }}>{children}</span>
+      <span style={{ flex: 1, height: 1, background: "var(--border)" }} />
+    </div>
+  );
+}
+
 function FormField({ label, children }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6, justifyContent: "flex-end" }}>
