@@ -500,7 +500,7 @@ export default function StaffPage() {
                 <FormField label="Incentive %"><input type="number" value={form.incentive_pct} onChange={e => setForm({ ...form, incentive_pct: e.target.value })} placeholder="10" /></FormField>
               </div>
               {editId && (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, alignItems: "end" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, alignItems: "start" }}>
                   <FormField label="Increment Amount (â‚¹)">
                     <input type="number" value={increment} placeholder="e.g. 2000" onChange={e => {
                       const inc = e.target.value;
@@ -512,23 +512,26 @@ export default function StaffPage() {
                       }
                     }} />
                   </FormField>
-                  <div style={{ fontSize: 12, color: "var(--text3)", paddingBottom: 14 }}>
+                  <FormField label="Increment Date (auto)">
+                    <input
+                      type="text"
+                      readOnly
+                      value={
+                        increment && Number(increment)
+                          ? new Date().toLocaleDateString("en-GB")
+                          : (staff.find(x => x.id === editId)?.last_increment_date
+                              ? new Date(staff.find(x => x.id === editId).last_increment_date).toLocaleDateString("en-GB")
+                              : "")
+                      }
+                      placeholder="— set on save —"
+                      style={{ cursor: "not-allowed", opacity: 0.85 }}
+                    />
                     {increment && Number(increment) ? (
-                      <span>
-                        New Salary: <strong style={{ color: "var(--green)", fontSize: 14 }}>{INR(Number(form.salary))}</strong>
-                        <br />
-                        Increment date: <strong>{new Date().toLocaleDateString("en-GB")}</strong> <span style={{ color: "var(--text4)" }}>(auto)</span>
-                      </span>
-                    ) : (() => {
-                      const existing = staff.find(x => x.id === editId);
-                      return existing?.last_increment_date ? (
-                        <span>
-                          Last increment: <strong>{new Date(existing.last_increment_date).toLocaleDateString("en-GB")}</strong>
-                          {existing.last_increment_amount ? <> <span style={{ color: "var(--green)" }}>(+{INR(Number(existing.last_increment_amount))})</span></> : null}
-                        </span>
-                      ) : null;
-                    })()}
-                  </div>
+                      <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>
+                        New Salary: <strong style={{ color: "var(--green)" }}>{INR(Number(form.salary))}</strong>
+                      </div>
+                    ) : null}
+                  </FormField>
                 </div>
               )}
             </>
