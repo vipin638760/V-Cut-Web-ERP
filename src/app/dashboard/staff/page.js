@@ -504,126 +504,137 @@ export default function StaffPage() {
 
       <Modal isOpen={showForm} onClose={() => setShowForm(false)} title={editId ? "Edit Staff Details" : "Register New Staff"}>
         {!isAdmin && <div style={{ fontSize: 11, color: "var(--red)", marginBottom: 16 }}>⚠️ Salary & Incentive % require Admin.</div>}
-        <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <SectionLabel>Identity</SectionLabel>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <label style={{ fontSize: 12, color: "var(--text2)", fontWeight: 700, textTransform: "capitalize", letterSpacing: 1 }}>Full Name</label>
-            <Combobox
-              value={form.name}
-              onChange={(v) => setForm({ ...form, name: v })}
-              options={staff.map(s => ({ value: s.id, label: s.name }))}
-              placeholder="Type or pick a name…"
-              ariaLabel="Staff full name"
-            />
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16 }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6, justifyContent: "flex-end" }}>
-              <label style={{ fontSize: 12, color: "var(--text2)", fontWeight: 700, textTransform: "capitalize", letterSpacing: 1 }}>Branch</label>
+        <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {editId && (() => {
+            const sal = Number(form.salary) || 0, pct = Number(form.incentive_pct) || 0, tgt = Number(form.target) || 0;
+            const payout = Math.round(sal + tgt * pct / 100);
+            const active = !form.exit_date || new Date(form.exit_date) >= new Date();
+            return (
+              <div style={{ background: "var(--bg2)", border: "1px solid var(--border)", borderRadius: 14, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 16, fontWeight: 800, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{form.name || "Staff Member"}</div>
+                    <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 2 }}>{form.role || "—"}</div>
+                  </div>
+                  <span style={{ flexShrink: 0, padding: "4px 12px", borderRadius: 999, fontSize: 11, fontWeight: 700, background: active ? "rgba(74,222,128,0.14)" : "rgba(248,113,113,0.14)", color: active ? "var(--green)" : "var(--red)", border: `1px solid ${active ? "rgba(74,222,128,0.3)" : "rgba(248,113,113,0.3)"}` }}>{active ? "Active Staff" : "Inactive"}</span>
+                </div>
+                {isAdmin && (
+                  <div style={{ paddingTop: 12, borderTop: "1px solid var(--border)", display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 8 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 11, color: "var(--text3)", fontWeight: 600 }}>Est. Payout at Target</div>
+                      <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 2 }}>Base {INR(sal)} + {pct}% on {INR(tgt)}</div>
+                    </div>
+                    <div style={{ fontSize: 20, fontWeight: 800, color: "var(--accent)", flexShrink: 0, whiteSpace: "nowrap" }}>{INR(payout)}</div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          <SectionCard icon={ICON_BADGE} title="Identity" meta="Profile">
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <label style={FIELD_LABEL}>Full Name</label>
+              <Combobox value={form.name} onChange={(v) => setForm({ ...form, name: v })} options={staff.map(s => ({ value: s.id, label: s.name }))} placeholder="Type or pick a name…" ariaLabel="Staff full name" />
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <label style={FIELD_LABEL}>Branch</label>
               <BranchSelect value={form.branch_id} onChange={(v) => setForm({ ...form, branch_id: v })} branches={branches} placeholder="Select..." allowEmpty={false} minWidth={0} />
             </div>
-            <FormField label="Role">
-              <SearchSelect
-                value={form.role}
-                onChange={(v) => setForm({ ...form, role: v })}
-                options={ROLES.map(r => ({ value: r, label: r }))}
-                placeholder="Select..."
-                minWidth={0}
-              />
-            </FormField>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16 }}>
-            <FormField label="Mobile Number"><input value={form.mobile} onChange={e => setForm({ ...form, mobile: e.target.value })} placeholder="9999999999" /></FormField>
-            <FormField label="Gender">
-              <div style={{ display: "flex", gap: 8 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <label style={FIELD_LABEL}>Role</label>
+              <SearchSelect value={form.role} onChange={(v) => setForm({ ...form, role: v })} options={ROLES.map(r => ({ value: r, label: r }))} placeholder="Select..." minWidth={0} />
+            </div>
+            <AffixInput label="Mobile Number" prefix="+91" value={form.mobile} onChange={e => setForm({ ...form, mobile: e.target.value })} placeholder="10-digit mobile" inputMode="numeric" />
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <label style={FIELD_LABEL}>Gender</label>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, padding: 4, borderRadius: 12, background: "var(--bg3)", border: "1px solid var(--border)" }}>
                 {[["male", "Male"], ["female", "Female"]].map(([val, lbl]) => {
                   const on = form.gender === val;
                   return (
                     <button key={val} type="button" onClick={() => setForm({ ...form, gender: on ? "" : val })}
-                      style={{ flex: 1, padding: "10px 12px", borderRadius: 10, border: `1px solid ${on ? "var(--accent)" : "var(--border)"}`, background: on ? "rgba(var(--accent-rgb),0.12)" : "var(--bg3)", color: on ? "var(--accent)" : "var(--text2)", fontSize: 12, fontWeight: 700, cursor: "pointer", letterSpacing: 0.3 }}>
+                      style={{ padding: "10px 12px", borderRadius: 9, border: "none", background: on ? "var(--accent)" : "transparent", color: on ? "#000" : "var(--text2)", fontSize: 13, fontWeight: 700, cursor: "pointer", transition: "all .15s" }}>
                       {lbl}
                     </button>
                   );
                 })}
               </div>
-            </FormField>
-          </div>
+            </div>
+          </SectionCard>
 
           {isAdmin && (
-            <>
-              <SectionLabel>Compensation</SectionLabel>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16 }}>
-                <FormField label="Monthly Salary (₹)"><input type="number" value={form.salary} onChange={e => { setForm({ ...form, salary: e.target.value }); setIncrement(""); }} placeholder="30000" /></FormField>
-                <FormField label="Incentive %"><input type="number" value={form.incentive_pct} onChange={e => setForm({ ...form, incentive_pct: e.target.value })} placeholder="10" /></FormField>
+            <SectionCard icon={ICON_PAY} title="Compensation" meta="Monthly Cycle">
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+                <AffixInput label="Monthly Salary" prefix="₹" type="number" value={form.salary} onChange={e => { setForm({ ...form, salary: e.target.value }); setIncrement(""); }} placeholder="30000" />
+                <AffixInput label="Incentive" suffix="%" type="number" value={form.incentive_pct} onChange={e => setForm({ ...form, incentive_pct: e.target.value })} placeholder="10" />
               </div>
               {editId && (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16, alignItems: "start" }}>
-                  <FormField label="Increment Amount (₹)">
-                    <input type="number" value={increment} placeholder="e.g. 2000" onChange={e => {
+                <>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, alignItems: "start" }}>
+                    <AffixInput label="Increment" prefix="₹" type="number" value={increment} placeholder="e.g. 2000" onChange={e => {
                       const inc = e.target.value;
                       setIncrement(inc);
                       if (inc) {
                         const existing = staff.find(x => x.id === editId);
                         const base = Number(existing?.salary) || 0;
                         setForm(f => ({ ...f, salary: String(base + Number(inc)) }));
-                        setIncDate(prev => prev || new Date().toISOString().split("T")[0]); // default today, still editable
+                        setIncDate(prev => prev || new Date().toISOString().split("T")[0]);
                       }
                     }} />
-                  </FormField>
-                  <div>
-                    <FormField label="Increment Date">
-                      <input
-                        type="date"
-                        value={incDate}
-                        onChange={e => setIncDate(e.target.value)}
-                      />
-                    </FormField>
-                    {increment && Number(increment) ? (
-                      <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>
-                        New Salary: <strong style={{ color: "var(--green)" }}>{INR(Number(form.salary))}</strong> · effective {incDate ? new Date(incDate).toLocaleDateString("en-GB") : "today"}
-                      </div>
-                    ) : null}
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      <label style={FIELD_LABEL}>Increment Date</label>
+                      <input type="date" value={incDate} onChange={e => setIncDate(e.target.value)} style={INPUT_BASE} />
+                    </div>
                   </div>
-                </div>
+                  {increment && Number(increment) ? (
+                    <div style={{ fontSize: 12, color: "var(--text3)" }}>New Salary: <strong style={{ color: "var(--green)" }}>{INR(Number(form.salary))}</strong> · effective {incDate ? new Date(incDate).toLocaleDateString("en-GB") : "today"}</div>
+                  ) : null}
+                </>
               )}
-            </>
+            </SectionCard>
           )}
-          
-          <SectionLabel>Target &amp; Dates</SectionLabel>
-          <FormField label="Monthly Billing Target (₹)"><input type="number" value={form.target} onChange={e => setForm({ ...form, target: e.target.value })} placeholder="60000" /></FormField>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16 }}>
-            <FormField label="Joining Date *"><input type="date" required value={form.join} onChange={e => setForm({ ...form, join: e.target.value })} /></FormField>
-            <FormField label="Exit Date (Opt)"><input type="date" value={form.exit_date} onChange={e => setForm({ ...form, exit_date: e.target.value })} /></FormField>
-          </div>
+          <SectionCard icon={ICON_TARGET} title="Target & Dates" meta="Required">
+            <AffixInput label="Monthly Billing Target" prefix="₹" type="number" value={form.target} onChange={e => setForm({ ...form, target: e.target.value })} placeholder="60000" hint="Incentive % applies on the monthly billing target." />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <label style={FIELD_LABEL}>Joining Date *</label>
+                <input type="date" required value={form.join} onChange={e => setForm({ ...form, join: e.target.value })} style={INPUT_BASE} />
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <label style={FIELD_LABEL}>Exit Date (Opt)</label>
+                <input type="date" value={form.exit_date} onChange={e => setForm({ ...form, exit_date: e.target.value })} style={INPUT_BASE} />
+              </div>
+            </div>
+          </SectionCard>
 
           {editId && canEdit && (
-            <div style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text2)", letterSpacing: 0.5 }}>Leave / Off Period <span style={{ fontWeight: 600, color: "var(--text3)" }}>· {form.name || "this employee"}</span></div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16 }}>
-                <FormField label="From"><input type="date" value={leaveForm.from} onChange={e => setLeaveForm(f => ({ ...f, from: e.target.value }))} /></FormField>
-                <FormField label="To"><input type="date" value={leaveForm.to} onChange={e => setLeaveForm(f => ({ ...f, to: e.target.value }))} /></FormField>
+            <SectionCard icon={ICON_CAL} title="Leave / Off Period" meta={form.name || "this employee"}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <label style={FIELD_LABEL}>From</label>
+                  <input type="date" value={leaveForm.from} onChange={e => setLeaveForm(f => ({ ...f, from: e.target.value }))} style={INPUT_BASE} />
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <label style={FIELD_LABEL}>To</label>
+                  <input type="date" value={leaveForm.to} onChange={e => setLeaveForm(f => ({ ...f, to: e.target.value }))} style={INPUT_BASE} />
+                </div>
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16 }}>
-                <FormField label="Type">
-                  <SearchSelect
-                    value={leaveForm.type}
-                    onChange={v => setLeaveForm(f => ({ ...f, type: v || "Paid" }))}
-                    options={[{ value: "Paid", label: "Paid" }, { value: "Unpaid", label: "Unpaid" }]}
-                    allowEmpty={false}
-                    ariaLabel="Leave type"
-                  />
-                </FormField>
-                <FormField label="Reason"><input type="text" value={leaveForm.reason} placeholder="optional" onChange={e => setLeaveForm(f => ({ ...f, reason: e.target.value }))} /></FormField>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <label style={FIELD_LABEL}>Type</label>
+                  <SearchSelect value={leaveForm.type} onChange={v => setLeaveForm(f => ({ ...f, type: v || "Paid" }))} options={[{ value: "Paid", label: "Paid" }, { value: "Unpaid", label: "Unpaid" }]} allowEmpty={false} ariaLabel="Leave type" />
+                </div>
+                <AffixInput label="Reason" type="text" value={leaveForm.reason} placeholder="optional" onChange={e => setLeaveForm(f => ({ ...f, reason: e.target.value }))} />
               </div>
               <button type="button" onClick={applyLeaveRange} style={{ padding: "12px", borderRadius: 10, background: "var(--bg3)", color: "var(--text)", border: "1px solid var(--accent)", fontWeight: 700, cursor: "pointer" }}>Mark Off / Apply Leave</button>
-            </div>
+            </SectionCard>
           )}
 
-          <div style={{ display: "flex", gap: 12, marginTop: 12 }}>
+          <div style={{ display: "flex", gap: 12, marginTop: 4 }}>
             <button type="submit" style={{ flex: 1, padding: "14px", borderRadius: 12, background: "var(--accent)", color: "#000", border: "none", fontWeight: 800, cursor: "pointer" }}>Save Employee</button>
             <button type="button" onClick={() => setShowForm(false)} style={{ padding: "14px 24px", borderRadius: 12, background: "var(--bg3)", color: "var(--text2)", border: "1px solid var(--border)", cursor: "pointer", fontWeight: 600 }}>Cancel</button>
           </div>
-        </form>
+</form>
       </Modal>
 
       {/* Status Confirmation Modal */}
@@ -1087,14 +1098,44 @@ export default function StaffPage() {
 }
 
 // ── Sub-components ───────────────────────────────────────
-function SectionLabel({ children }) {
+const FIELD_LABEL = { fontSize: 12, color: "var(--text2)", fontWeight: 700, textTransform: "capitalize", letterSpacing: 1 };
+const INPUT_BASE = { padding: "12px 16px", border: "2px solid var(--input-border)", borderRadius: 10, fontSize: 15, background: "var(--bg2)", color: "var(--text)", fontFamily: "var(--font-outfit)", width: "100%", transition: "all .3s" };
+
+// Section card — a titled, bordered group for the staff modal (icon + title + meta).
+function SectionCard({ icon, title, meta, children }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 2, marginBottom: -8 }}>
-      <span style={{ fontSize: 11, fontWeight: 800, color: "var(--text3)", letterSpacing: 1.4, textTransform: "uppercase", whiteSpace: "nowrap" }}>{children}</span>
-      <span style={{ flex: 1, height: 1, background: "var(--border)" }} />
+    <div style={{ background: "var(--bg2)", border: "1px solid var(--border)", borderRadius: 14, padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          {icon && <span style={{ color: "var(--accent)", display: "inline-flex", flexShrink: 0 }}>{icon}</span>}
+          <span style={{ fontSize: 14, fontWeight: 800, color: "var(--text)" }}>{title}</span>
+        </div>
+        {meta && <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text3)", letterSpacing: 0.4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "45%" }}>{meta}</span>}
+      </div>
+      {children}
     </div>
   );
 }
+
+// Labeled input with an optional ₹ / +91 prefix or % suffix, plus a hint line.
+function AffixInput({ label, prefix, suffix, hint, style, ...input }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      {label && <label style={FIELD_LABEL}>{label}</label>}
+      <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+        {prefix && <span style={{ position: "absolute", left: 14, color: "var(--text3)", fontWeight: 700, fontSize: 14, pointerEvents: "none" }}>{prefix}</span>}
+        <input {...input} style={{ ...INPUT_BASE, paddingLeft: prefix ? 38 : 16, paddingRight: suffix ? 34 : 16, ...(style || {}) }} />
+        {suffix && <span style={{ position: "absolute", right: 14, color: "var(--text3)", fontWeight: 700, fontSize: 14, pointerEvents: "none" }}>{suffix}</span>}
+      </div>
+      {hint && <span style={{ fontSize: 12, color: "var(--text3)" }}>{hint}</span>}
+    </div>
+  );
+}
+
+const ICON_BADGE = (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="M14 9h4M14 13h4M7 16h10" /></svg>);
+const ICON_PAY = (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18" /><circle cx="16.5" cy="14.5" r="1.3" /></svg>);
+const ICON_TARGET = (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" /></svg>);
+const ICON_CAL = (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M3 10h18M8 2v4M16 2v4" /></svg>);
 
 function FormField({ label, children }) {
   return (
