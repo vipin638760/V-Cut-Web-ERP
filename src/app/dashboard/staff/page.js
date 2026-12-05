@@ -58,6 +58,8 @@ export default function StaffPage() {
   // Form state
   const [form, setForm] = useState({ name: "", branch_id: "", role: "", mobile: "", gender: "", salary: "", incentive_pct: "10", target: "", join: "", exit_date: "" });
   const [increment, setIncrement] = useState("");
+  const [incDate, setIncDate] = useState(""); // editable effective date of the increment (YYYY-MM-DD)
+  const [leaveForm, setLeaveForm] = useState({ emp: "", from: "", to: "", type: "Paid", reason: "" });
 
   // Status toggle pending state
   const [pendingStatus, setPendingStatus] = useState({}); // { staffId: { open: bool, date: string, newStatus: bool } }
@@ -198,8 +200,9 @@ export default function StaffPage() {
     // Auto-capture the increment date on the staff record when an admin applies
     // an increment, so the date is stamped without a manual field.
     const incAmt = Number(increment) || 0;
+    const incEffectiveDate = incDate || new Date().toISOString().split("T")[0];
     if (editId && isAdmin && incAmt > 0) {
-      payload.last_increment_date = new Date().toISOString().split("T")[0];
+      payload.last_increment_date = incEffectiveDate;
       payload.last_increment_amount = incAmt;
     }
     try {
@@ -213,7 +216,7 @@ export default function StaffPage() {
           const isInitialAdminSetup = isAdmin && existing.pending_setup;
           const effectiveFrom = isInitialAdminSetup
             ? (payload.join || existing.join || new Date().toISOString().split("T")[0])
-            : new Date().toISOString().split("T")[0];
+            : incEffectiveDate;
           // Fire-and-forget: the salary-history log must not hold up the save/modal.
           addDoc(collection(db, "salary_history"), {
             staff_id: editId,
@@ -241,6 +244,46 @@ export default function StaffPage() {
     }
   };
 
+  // Mark an employee off for a date range → one approved leave doc per day
+  // (the existing per-day model), so attendance + pro-rata salary update.
+  const applyLeaveRange = async () => {
+    const emp = staff.find(s => s.id === leaveForm.emp);
+    if (!emp) { confirm({ title: "Select Employee", message: "Choose which employee is going on leave.", confirmText: "OK", cancelText: "Close", type: "warning", onConfirm: () => {} }); return; }
+    if (!leaveForm.from || !leaveForm.to) { confirm({ title: "Dates Required", message: "Select both From and To dates for the off period.", confirmText: "OK", cancelText: "Close", type: "warning", onConfirm: () => {} }); return; }
+    if (leaveForm.to < leaveForm.from) { confirm({ title: "Invalid Range", message: "The To date is before the From date.", confirmText: "OK", cancelText: "Close", type: "warning", onConfirm: () => {} }); return; }
+
+    // Build YYYY-MM-DD for each day in the inclusive range, using local parts
+    // (avoids a UTC off-by-one).
+    const [fy, fm, fd] = leaveForm.from.split("-").map(Number);
+    const [ty, tm, td] = leaveForm.to.split("-").map(Number);
+    const dates = [];
+    for (let d = new Date(fy, fm - 1, fd); d <= new Date(ty, tm - 1, td); d.setDate(d.getDate() + 1)) {
+      dates.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+    }
+    const already = new Set(leaves.filter(l => l.staff_id === emp.id).map(l => l.date));
+    const toAdd = dates.filter(dt => !already.has(dt));
+    if (!toAdd.length) { confirm({ title: "Already Recorded", message: `${emp.name} already has leave on every day in that range.`, confirmText: "OK", cancelText: "Close", type: "warning", onConfirm: () => {} }); return; }
+
+    try {
+      await Promise.all(toAdd.map(dt => addDoc(collection(db, "leaves"), {
+        staff_id: emp.id,
+        staff_name: emp.name,
+        date: dt,
+        days: 1,
+        type: leaveForm.type || "Paid",
+        reason: leaveForm.reason || "Off period",
+        status: "approved",
+        created_by: currentUser?.name || "admin",
+        created_at: new Date().toISOString(),
+        source: "staff_modal",
+      })));
+      toast({ title: "Leave Recorded", message: `${emp.name}: ${toAdd.length} day(s) marked off (${leaveForm.type}).`, type: "success" });
+      setLeaveForm(f => ({ ...f, from: "", to: "", reason: "" }));
+    } catch (err) {
+      confirm({ title: "Save Failed", message: err.message, confirmText: "OK", cancelText: "Close", type: "danger", onConfirm: () => {} });
+    }
+  };
+
   const handleEdit = (s) => {
     setForm({
       name: s.name || "", branch_id: s.branch_id || "", role: s.role || "", mobile: s.mobile || "", gender: s.gender || "",
@@ -249,6 +292,8 @@ export default function StaffPage() {
     });
     setEditId(s.id);
     setIncrement("");
+    setIncDate(s.last_increment_date || "");
+    setLeaveForm({ emp: s.id, from: "", to: "", type: "Paid", reason: "" });
     setShowForm(true);
   };
 
@@ -509,28 +554,21 @@ export default function StaffPage() {
                         const existing = staff.find(x => x.id === editId);
                         const base = Number(existing?.salary) || 0;
                         setForm(f => ({ ...f, salary: String(base + Number(inc)) }));
+                        setIncDate(prev => prev || new Date().toISOString().split("T")[0]); // default today, still editable
                       }
                     }} />
                   </FormField>
                   <div>
-                    <FormField label="Increment Date (auto)">
+                    <FormField label="Increment Date">
                       <input
-                        type="text"
-                        readOnly
-                        value={
-                          increment && Number(increment)
-                            ? new Date().toLocaleDateString("en-GB")
-                            : (staff.find(x => x.id === editId)?.last_increment_date
-                                ? new Date(staff.find(x => x.id === editId).last_increment_date).toLocaleDateString("en-GB")
-                                : "")
-                        }
-                        placeholder="— set on save —"
-                        style={{ cursor: "not-allowed", opacity: 0.85 }}
+                        type="date"
+                        value={incDate}
+                        onChange={e => setIncDate(e.target.value)}
                       />
                     </FormField>
                     {increment && Number(increment) ? (
                       <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>
-                        New Salary: <strong style={{ color: "var(--green)" }}>{INR(Number(form.salary))}</strong>
+                        New Salary: <strong style={{ color: "var(--green)" }}>{INR(Number(form.salary))}</strong> · effective {incDate ? new Date(incDate).toLocaleDateString("en-GB") : "today"}
                       </div>
                     ) : null}
                   </div>
@@ -545,6 +583,38 @@ export default function StaffPage() {
             <FormField label="Joining Date *"><input type="date" required value={form.join} onChange={e => setForm({ ...form, join: e.target.value })} /></FormField>
             <FormField label="Exit Date (Opt)"><input type="date" value={form.exit_date} onChange={e => setForm({ ...form, exit_date: e.target.value })} /></FormField>
           </div>
+
+          {editId && canEdit && (
+            <div style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 12 }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text2)", letterSpacing: 0.5 }}>Leave / Off Period</div>
+              <FormField label="Employee">
+                <SearchSelect
+                  value={leaveForm.emp}
+                  onChange={v => setLeaveForm(f => ({ ...f, emp: v || "" }))}
+                  options={staff.map(s => ({ value: s.id, label: s.name }))}
+                  placeholder="Select employee…"
+                  ariaLabel="Employee going on leave"
+                />
+              </FormField>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+                <FormField label="From"><input type="date" value={leaveForm.from} onChange={e => setLeaveForm(f => ({ ...f, from: e.target.value }))} /></FormField>
+                <FormField label="To"><input type="date" value={leaveForm.to} onChange={e => setLeaveForm(f => ({ ...f, to: e.target.value }))} /></FormField>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+                <FormField label="Type">
+                  <SearchSelect
+                    value={leaveForm.type}
+                    onChange={v => setLeaveForm(f => ({ ...f, type: v || "Paid" }))}
+                    options={[{ value: "Paid", label: "Paid" }, { value: "Unpaid", label: "Unpaid" }]}
+                    allowEmpty={false}
+                    ariaLabel="Leave type"
+                  />
+                </FormField>
+                <FormField label="Reason"><input type="text" value={leaveForm.reason} placeholder="optional" onChange={e => setLeaveForm(f => ({ ...f, reason: e.target.value }))} /></FormField>
+              </div>
+              <button type="button" onClick={applyLeaveRange} style={{ padding: "12px", borderRadius: 10, background: "var(--bg3)", color: "var(--text)", border: "1px solid var(--accent)", fontWeight: 700, cursor: "pointer" }}>Mark Off / Apply Leave</button>
+            </div>
+          )}
 
           <div style={{ display: "flex", gap: 12, marginTop: 12 }}>
             <button type="submit" style={{ flex: 1, padding: "14px", borderRadius: 12, background: "var(--accent)", color: "#000", border: "none", fontWeight: 800, cursor: "pointer" }}>Save Employee</button>
