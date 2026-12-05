@@ -247,8 +247,8 @@ export default function StaffPage() {
   // Mark an employee off for a date range → one approved leave doc per day
   // (the existing per-day model), so attendance + pro-rata salary update.
   const applyLeaveRange = async () => {
-    const emp = staff.find(s => s.id === leaveForm.emp);
-    if (!emp) { confirm({ title: "Select Employee", message: "Choose which employee is going on leave.", confirmText: "OK", cancelText: "Close", type: "warning", onConfirm: () => {} }); return; }
+    const emp = staff.find(s => s.id === (leaveForm.emp || editId));
+    if (!emp) { confirm({ title: "No Employee", message: "Open an employee's record to mark their off period.", confirmText: "OK", cancelText: "Close", type: "warning", onConfirm: () => {} }); return; }
     if (!leaveForm.from || !leaveForm.to) { confirm({ title: "Dates Required", message: "Select both From and To dates for the off period.", confirmText: "OK", cancelText: "Close", type: "warning", onConfirm: () => {} }); return; }
     if (leaveForm.to < leaveForm.from) { confirm({ title: "Invalid Range", message: "The To date is before the From date.", confirmText: "OK", cancelText: "Close", type: "warning", onConfirm: () => {} }); return; }
 
@@ -586,16 +586,7 @@ export default function StaffPage() {
 
           {editId && canEdit && (
             <div style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text2)", letterSpacing: 0.5 }}>Leave / Off Period</div>
-              <FormField label="Employee">
-                <SearchSelect
-                  value={leaveForm.emp}
-                  onChange={v => setLeaveForm(f => ({ ...f, emp: v || "" }))}
-                  options={staff.map(s => ({ value: s.id, label: s.name }))}
-                  placeholder="Select employee…"
-                  ariaLabel="Employee going on leave"
-                />
-              </FormField>
+              <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text2)", letterSpacing: 0.5 }}>Leave / Off Period <span style={{ fontWeight: 600, color: "var(--text3)" }}>· {form.name || "this employee"}</span></div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
                 <FormField label="From"><input type="date" value={leaveForm.from} onChange={e => setLeaveForm(f => ({ ...f, from: e.target.value }))} /></FormField>
                 <FormField label="To"><input type="date" value={leaveForm.to} onChange={e => setLeaveForm(f => ({ ...f, to: e.target.value }))} /></FormField>
