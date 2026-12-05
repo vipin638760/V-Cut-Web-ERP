@@ -41,18 +41,18 @@ export default function StaffPage() {
   // UI state
   const [branchFilter, setBranchFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("active");
-  const [branchTypeFilter, setBranchTypeFilter] = useState("all"); // all | mens | unisex â€” based on branch.type
-  // Attendance shape filter â€” splits the active period into:
-  //   whole         â†’ status === "active" for the period (worked every day they were eligible)
-  //   partial-on    â†’ partial coverage AND staff still active overall (mid-month join, current month, etc.)
-  //   partial-off   â†’ partial coverage AND staff has exited (worked some days, no longer working)
+  const [branchTypeFilter, setBranchTypeFilter] = useState("all"); // all | mens | unisex — based on branch.type
+  // Attendance shape filter — splits the active period into:
+  //   whole         → status === "active" for the period (worked every day they were eligible)
+  //   partial-on    → partial coverage AND staff still active overall (mid-month join, current month, etc.)
+  //   partial-off   → partial coverage AND staff has exited (worked some days, no longer working)
   // "all" disables this filter.
   const [attendanceFilter, setAttendanceFilter] = useState("all");
   const [staffSearch, setStaffSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState(null);
 
-  // Attendance calendar (per-staff, per-month) â€” modal is a shared component.
+  // Attendance calendar (per-staff, per-month) — modal is a shared component.
   const [attendanceModal, setAttendanceModal] = useState(null); // { staff, month: "YYYY-MM" }
 
   // Form state
@@ -120,7 +120,7 @@ export default function StaffPage() {
   let filtered = branchFilter ? staff.filter(s => s.branch_id === branchFilter) : [...staff];
   if (statusFilter === "active") filtered = filtered.filter(s => staffOverallStatus(s, statusRefMon) === "active");
   else if (statusFilter === "inactive") filtered = filtered.filter(s => staffOverallStatus(s, statusRefMon) !== "active");
-  // Attendance filter â€” period-aware. Uses staffStatusForMonth (capped to
+  // Attendance filter — period-aware. Uses staffStatusForMonth (capped to
   // yesterday so the current month doesn't falsely mark today as a missed
   // day) for monthly view; in yearly view we treat any partial month across
   // the active months as "partial".
@@ -164,8 +164,8 @@ export default function StaffPage() {
     if (!form.name || !form.branch_id) { confirm({ title: "Missing Fields", message: "Name and Branch are required.", confirmText: "OK", cancelText: "Close", type: "warning", onConfirm: () => {} }); return; }
     if (!form.join) { confirm({ title: "Joining Date Required", message: "Please select the joining date before saving.", confirmText: "OK", cancelText: "Close", type: "warning", onConfirm: () => {} }); return; }
 
-    // Accountant adding a new staff member: auto-apply default salary of â‚¹15,000 (they cannot edit salary).
-    // For edits, accountant must never change salary â€” preserve the existing value.
+    // Accountant adding a new staff member: auto-apply default salary of ₹15,000 (they cannot edit salary).
+    // For edits, accountant must never change salary — preserve the existing value.
     let effectiveSalary = Number(form.salary) || 0;
     if (isAccountant) {
       if (editId) {
@@ -385,7 +385,7 @@ export default function StaffPage() {
         created_by: currentUser?.name || "user",
         created_at: new Date().toISOString(),
       });
-      toast({ title: "Transfer Created", message: `${transferModal.name} â†’ ${toBranch?.name}${transferForm.end_date ? ` until ${transferForm.end_date}` : ""}.`, type: "success" });
+      toast({ title: "Transfer Created", message: `${transferModal.name} → ${toBranch?.name}${transferForm.end_date ? ` until ${transferForm.end_date}` : ""}.`, type: "success" });
       setTransferModal(null);
     } catch (err) {
       confirm({ title: "Transfer Failed", message: err.message, confirmText: "OK", cancelText: "Close", type: "danger", onConfirm: () => {} });
@@ -417,7 +417,7 @@ export default function StaffPage() {
 
   if (loading) return <VLoader fullscreen label="Loading Staff" />;
 
-  // Yearly salary helper â€” sum pro-rata across all months (honors approved leaves)
+  // Yearly salary helper — sum pro-rata across all months (honors approved leaves)
   const yearlyStaffSalary = (s) => {
     if (filterMode !== 'year') return proRataSalary(s, filterPrefix, branches, salaryHistory, staff, globalSettings, leaves, entries);
     const limit = filterYear === NOW.getFullYear() ? NOW.getMonth() + 1 : 12;
@@ -436,7 +436,7 @@ export default function StaffPage() {
       {/* Page Header */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
         <div className="page-title" style={{ fontSize: 24, fontWeight: 800, color: "var(--gold)", letterSpacing: 1, textTransform: "capitalize" }}>Staff</div>
-        <button onClick={() => { location.reload(); }} className="refresh-btn" style={{ width: 36, height: 36, borderRadius: "50%", background: "var(--bg3)", border: "1px solid var(--border2)", color: "var(--text2)", cursor: "pointer", fontSize: 16 }}>â†»</button>
+        <button onClick={() => { location.reload(); }} className="refresh-btn" style={{ width: 36, height: 36, borderRadius: "50%", background: "var(--bg3)", border: "1px solid var(--border2)", color: "var(--text2)", cursor: "pointer", fontSize: 16 }}>↻</button>
       </div>
 
       {/* Period Widget */}
@@ -452,9 +452,9 @@ export default function StaffPage() {
       {/* Filters & Controls */}
       <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid var(--border)", borderRadius: 16, padding: 12, marginBottom: 16, display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
         <div style={{ position: "relative", minWidth: 200 }}>
-          <input type="text" placeholder="Search staff name or mobileâ€¦" value={staffSearch} onChange={e => setStaffSearch(e.target.value)}
+          <input type="text" placeholder="Search staff name or mobile…" value={staffSearch} onChange={e => setStaffSearch(e.target.value)}
             style={{ padding: "8px 12px 8px 32px", border: "1px solid var(--border2)", borderRadius: 10, fontSize: 13, background: "var(--bg3)", color: "var(--text)", width: "100%", outline: "none" }} />
-          <span style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--text3)", fontSize: 14, pointerEvents: "none" }}>ðŸ”</span>
+          <span style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--text3)", fontSize: 14, pointerEvents: "none" }}>🔍</span>
         </div>
         <BranchSelect value={branchFilter} onChange={setBranchFilter} branches={branches} placeholder="All Branches" />
 
@@ -467,7 +467,7 @@ export default function StaffPage() {
           ))}
         </div>
 
-        {/* Branch-type filter â€” filters by the staff's branch.type (mens / unisex) */}
+        {/* Branch-type filter — filters by the staff's branch.type (mens / unisex) */}
         <div style={{ display: "inline-flex", background: "var(--bg3)", border: "1.5px solid var(--border2)", borderRadius: 12, padding: 3, gap: 2 }}>
           {[["all", "All"], ["mens", "Mens"], ["unisex", "Unisex"]].map(([val, label]) => (
             <button key={val} onClick={() => setBranchTypeFilter(val)}
@@ -477,13 +477,13 @@ export default function StaffPage() {
           ))}
         </div>
 
-        {/* Attendance shape filter â€” full month / partial still active / partial exited */}
+        {/* Attendance shape filter — full month / partial still active / partial exited */}
         <div style={{ display: "inline-flex", background: "var(--bg3)", border: "1.5px solid var(--border2)", borderRadius: 12, padding: 3, gap: 2 }} title="Attendance pattern in the selected period">
           {[
             ["all", "All", "var(--accent)"],
             ["whole", "Whole Month", "var(--green)"],
-            ["partial-on", "Partial Â· Active", "var(--blue, #60a5fa)"],
-            ["partial-off", "Partial Â· Exited", "var(--orange)"],
+            ["partial-on", "Partial · Active", "var(--blue, #60a5fa)"],
+            ["partial-off", "Partial · Exited", "var(--orange)"],
           ].map(([val, label, color]) => (
             <button key={val} onClick={() => setAttendanceFilter(val)}
               style={{ padding: "6px 14px", fontSize: 11, fontWeight: 700, color: attendanceFilter === val ? "#000" : "var(--text3)", background: attendanceFilter === val ? color : "transparent", border: "none", borderRadius: 9, cursor: "pointer", transition: "all 0.2s", textTransform: "uppercase", letterSpacing: 0.4 }}>
@@ -503,7 +503,7 @@ export default function StaffPage() {
       </div>
 
       <Modal isOpen={showForm} onClose={() => setShowForm(false)} title={editId ? "Edit Staff Details" : "Register New Staff"}>
-        {!isAdmin && <div style={{ fontSize: 11, color: "var(--red)", marginBottom: 16 }}>âš ï¸ Salary & Incentive % require Admin.</div>}
+        {!isAdmin && <div style={{ fontSize: 11, color: "var(--red)", marginBottom: 16 }}>⚠️ Salary & Incentive % require Admin.</div>}
         <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
           <SectionLabel>Identity</SectionLabel>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -516,7 +516,7 @@ export default function StaffPage() {
               ariaLabel="Staff full name"
             />
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16 }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 6, justifyContent: "flex-end" }}>
               <label style={{ fontSize: 12, color: "var(--text2)", fontWeight: 700, textTransform: "capitalize", letterSpacing: 1 }}>Branch</label>
               <BranchSelect value={form.branch_id} onChange={(v) => setForm({ ...form, branch_id: v })} branches={branches} placeholder="Select..." allowEmpty={false} minWidth={0} />
@@ -531,7 +531,7 @@ export default function StaffPage() {
               />
             </FormField>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16 }}>
             <FormField label="Mobile Number"><input value={form.mobile} onChange={e => setForm({ ...form, mobile: e.target.value })} placeholder="9999999999" /></FormField>
             <FormField label="Gender">
               <div style={{ display: "flex", gap: 8 }}>
@@ -551,13 +551,13 @@ export default function StaffPage() {
           {isAdmin && (
             <>
               <SectionLabel>Compensation</SectionLabel>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-                <FormField label="Monthly Salary (â‚¹)"><input type="number" value={form.salary} onChange={e => { setForm({ ...form, salary: e.target.value }); setIncrement(""); }} placeholder="30000" /></FormField>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16 }}>
+                <FormField label="Monthly Salary (₹)"><input type="number" value={form.salary} onChange={e => { setForm({ ...form, salary: e.target.value }); setIncrement(""); }} placeholder="30000" /></FormField>
                 <FormField label="Incentive %"><input type="number" value={form.incentive_pct} onChange={e => setForm({ ...form, incentive_pct: e.target.value })} placeholder="10" /></FormField>
               </div>
               {editId && (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, alignItems: "start" }}>
-                  <FormField label="Increment Amount (â‚¹)">
+                <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16, alignItems: "start" }}>
+                  <FormField label="Increment Amount (₹)">
                     <input type="number" value={increment} placeholder="e.g. 2000" onChange={e => {
                       const inc = e.target.value;
                       setIncrement(inc);
@@ -589,9 +589,9 @@ export default function StaffPage() {
           )}
           
           <SectionLabel>Target &amp; Dates</SectionLabel>
-          <FormField label="Monthly Billing Target (â‚¹)"><input type="number" value={form.target} onChange={e => setForm({ ...form, target: e.target.value })} placeholder="60000" /></FormField>
+          <FormField label="Monthly Billing Target (₹)"><input type="number" value={form.target} onChange={e => setForm({ ...form, target: e.target.value })} placeholder="60000" /></FormField>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16 }}>
             <FormField label="Joining Date *"><input type="date" required value={form.join} onChange={e => setForm({ ...form, join: e.target.value })} /></FormField>
             <FormField label="Exit Date (Opt)"><input type="date" value={form.exit_date} onChange={e => setForm({ ...form, exit_date: e.target.value })} /></FormField>
           </div>
@@ -599,11 +599,11 @@ export default function StaffPage() {
           {editId && canEdit && (
             <div style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 12 }}>
               <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text2)", letterSpacing: 0.5 }}>Leave / Off Period <span style={{ fontWeight: 600, color: "var(--text3)" }}>· {form.name || "this employee"}</span></div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16 }}>
                 <FormField label="From"><input type="date" value={leaveForm.from} onChange={e => setLeaveForm(f => ({ ...f, from: e.target.value }))} /></FormField>
                 <FormField label="To"><input type="date" value={leaveForm.to} onChange={e => setLeaveForm(f => ({ ...f, to: e.target.value }))} /></FormField>
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16 }}>
                 <FormField label="Type">
                   <SearchSelect
                     value={leaveForm.type}
@@ -654,12 +654,12 @@ export default function StaffPage() {
       <AttendanceCalendarModal target={attendanceModal} onClose={() => setAttendanceModal(null)} entries={entries} leaves={leaves} branches={branches} canEdit={canEdit} currentUser={currentUser} />
 
       {/* Transfer Modal */}
-      <Modal isOpen={!!transferModal} onClose={() => setTransferModal(null)} title={`Transfer Staff â€” ${transferModal?.name || ''}`}>
+      <Modal isOpen={!!transferModal} onClose={() => setTransferModal(null)} title={`Transfer Staff — ${transferModal?.name || ''}`}>
         {transferModal && (
           <form onSubmit={handleSaveTransfer} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
             <div style={{ background: "var(--bg4)", padding: 12, borderRadius: 10, fontSize: 12, color: "var(--text2)" }}>
               Temporarily reassigning <strong>{transferModal.name}</strong> from{" "}
-              <strong>{branches.find(b => b.id === transferModal.branch_id)?.name || "â€”"}</strong>.
+              <strong>{branches.find(b => b.id === transferModal.branch_id)?.name || "—"}</strong>.
               This does not change their home branch.
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 6, justifyContent: "flex-end" }}>
@@ -700,7 +700,7 @@ export default function StaffPage() {
           <div style={{ marginBottom: 20 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
               <span style={{ padding: "4px 10px", borderRadius: 999, background: "rgba(251,146,60,0.15)", color: "var(--orange)", fontSize: 10, fontWeight: 900, textTransform: "uppercase", letterSpacing: 1 }}>Action Needed</span>
-              <h4 style={{ fontSize: 14, fontWeight: 800, color: "var(--orange)", margin: 0 }}>Pending Setup â€” {pending.length} new staff added by accountant</h4>
+              <h4 style={{ fontSize: 14, fontWeight: 800, color: "var(--orange)", margin: 0 }}>Pending Setup — {pending.length} new staff added by accountant</h4>
             </div>
             <Card style={{ border: "1px solid rgba(251,146,60,0.35)" }}>
               <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0, fontSize: 13 }}>
@@ -716,10 +716,10 @@ export default function StaffPage() {
                     return (
                       <tr key={s.id} style={{ background: "rgba(251,146,60,0.03)" }}>
                         <TD style={{ fontWeight: 700 }}>{toTitleCase(s.name)}</TD>
-                        <TD>{b?.name || "â€”"}</TD>
-                        <TD>{s.role || "â€”"}</TD>
-                        <TD style={{ color: "var(--text3)" }}>{s.mobile || "â€”"}</TD>
-                        <TD style={{ color: "var(--text3)" }}>{s.join || "â€”"}</TD>
+                        <TD>{b?.name || "—"}</TD>
+                        <TD>{s.role || "—"}</TD>
+                        <TD style={{ color: "var(--text3)" }}>{s.mobile || "—"}</TD>
+                        <TD style={{ color: "var(--text3)" }}>{s.join || "—"}</TD>
                         <TD right style={{ color: "var(--orange)", fontWeight: 700 }}>{INR(s.salary || 0)}</TD>
                         <TD right style={{ color: "var(--orange)", fontWeight: 700 }}>{s.incentive_pct || 10}%</TD>
                         <TD sticky right>
@@ -745,7 +745,7 @@ export default function StaffPage() {
                                   }
                                 },
                               })}
-                              title="Delete this pending staff entry â€” accountant will need to re-add"
+                              title="Delete this pending staff entry — accountant will need to re-add"
                               style={{ padding: "6px 14px", borderRadius: 8, background: "rgba(248,113,113,0.1)", color: "var(--red)", border: "1px solid rgba(248,113,113,0.4)", fontWeight: 800, fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}>
                               <Icon name="close" size={12} /> Reject
                             </button>
@@ -786,8 +786,8 @@ export default function StaffPage() {
                 return staffBillingInPeriod(s.id, entries, filterPrefix, filterMode, filterYear) / tgt;
               },
               salary: s => yearlyStaffSalary(s),
-              // Sort by the resolved effective rate (per-staff override â†’ branch-type
-              // global â†’ 10% default) so the Incentive column groups consistently.
+              // Sort by the resolved effective rate (per-staff override → branch-type
+              // global → 10% default) so the Incentive column groups consistently.
               incentive: s => {
                 if (s.incentive_pct !== undefined && s.incentive_pct !== null && s.incentive_pct !== "") return Number(s.incentive_pct) || 0;
                 const br = branches.find(x => x.id === s.branch_id);
@@ -805,7 +805,7 @@ export default function StaffPage() {
               const tgt = (s.target || 50000) * monthsInView;
               const overall = staffOverallStatus(s, statusRefMon);
               const checkMon = filterMode === "month" ? filterPrefix : filterYear + "-" + String(NOW.getMonth() + 1).padStart(2, "0");
-              // Cap to yesterday for display â€” current-month "22 working days" is misleading
+              // Cap to yesterday for display — current-month "22 working days" is misleading
               // when today's entry hasn't been captured yet. Payroll/targets still use the full-month view.
               const monthSt = staffStatusForMonth(s, checkMon, { capToYesterday: true });
               const sal = yearlyStaffSalary(s);
@@ -823,11 +823,11 @@ export default function StaffPage() {
                           {toTitleCase(s.name)}
                         </div>
                         <div style={{ fontSize: 11, color: "var(--text3)", display: "flex", alignItems: "center", gap: 5 }}>
-                          <Icon name="log" size={10} /> {b?.name || "No Branch"} â€¢ {s.mobile || "No Mobile"}
+                          <Icon name="log" size={10} /> {b?.name || "No Branch"} • {s.mobile || "No Mobile"}
                         </div>
                         {activeTransfer && (
                           <div style={{ marginTop: 4, display: "inline-flex", alignItems: "center", gap: 6, padding: "2px 8px", borderRadius: 999, background: "rgba(96,165,250,0.12)", border: "1px solid rgba(96,165,250,0.3)", fontSize: 10, fontWeight: 700, color: "var(--blue, #60a5fa)" }}>
-                            <span>â†ª Temp @ {activeTransfer.to_branch_name}</span>
+                            <span>↪ Temp @ {activeTransfer.to_branch_name}</span>
                             {activeTransfer.end_date && <span style={{ opacity: 0.8 }}>until {activeTransfer.end_date}</span>}
                           </div>
                         )}
@@ -841,7 +841,7 @@ export default function StaffPage() {
                       </div>
                       {(monthSt.status === 'partial' || monthSt.status === 'active') && (
                         <span style={{ fontSize: 10, color: monthSt.status === 'partial' ? "var(--orange)" : "var(--text3)", fontWeight: 700 }}>
-                          {monthSt.status === 'partial' ? "Partial Â· " : ""}{monthSt.daysWorked} working day{monthSt.daysWorked === 1 ? "" : "s"}{monthSt.toDate ? " Â· to date" : ""}
+                          {monthSt.status === 'partial' ? "Partial · " : ""}{monthSt.daysWorked} working day{monthSt.daysWorked === 1 ? "" : "s"}{monthSt.toDate ? " · to date" : ""}
                         </span>
                       )}
                     </div>
@@ -870,10 +870,10 @@ export default function StaffPage() {
                     const color = source === "explicit-zero" ? "var(--red)"
                       : source === "explicit" ? "var(--accent)"
                       : "var(--orange)";
-                    const note = source === "explicit-zero" ? "Set to 0 â€” no incentive earned"
+                    const note = source === "explicit-zero" ? "Set to 0 — no incentive earned"
                       : source === "explicit" ? "Set on staff profile"
                       : source === "fallback" ? `Falls back to ${b?.type === "unisex" ? "unisex" : "mens"} global rate`
-                      : "Default â€” no branch type resolved";
+                      : "Default — no branch type resolved";
                     return (
                       <TD right>
                         <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }} title={note}>
@@ -903,7 +903,7 @@ export default function StaffPage() {
                   )}
                   {canEdit && (
                     <TD sticky>
-                      {/* Uniform 32Ã—32 icon buttons â€” one flat row so every staff
+                      {/* Uniform 32×32 icon buttons — one flat row so every staff
                           line reads the same regardless of transfer state. */}
                       <div style={{ display: "flex", alignItems: "center", gap: 5, justifyContent: "flex-end", flexWrap: "nowrap" }}>
                         <IconBtn name="edit" onClick={() => handleEdit(s)} variant="secondary" title="Edit Staff" />
@@ -911,16 +911,16 @@ export default function StaffPage() {
                           <button type="button"
                             onClick={() => setAttendanceModal({ staff: s, month: filterMode === "month" ? filterPrefix : `${filterYear}-${String(NOW.getMonth() + 1).padStart(2, "0")}` })}
                             title="Attendance calendar"
-                            style={{ width: 32, height: 32, borderRadius: 10, background: "rgba(var(--accent-rgb),0.1)", border: "1px solid rgba(var(--accent-rgb),0.35)", color: "var(--accent)", cursor: "pointer", fontSize: 14, lineHeight: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>ðŸ“…</button>
+                            style={{ width: 32, height: 32, borderRadius: 10, background: "rgba(var(--accent-rgb),0.1)", border: "1px solid rgba(var(--accent-rgb),0.35)", color: "var(--accent)", cursor: "pointer", fontSize: 14, lineHeight: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>📅</button>
                         )}
                         {!isAccountant && <IconBtn name="log" onClick={() => setHistoryModal(s)} variant="secondary" title="History Log" />}
                         {overall === 'active' && (
                           <button onClick={() => openTransfer(s)} title={activeTransfer ? `On transfer @ ${activeTransfer.to_branch_name}` : "Transfer to another branch"}
-                            style={{ width: 32, height: 32, borderRadius: 10, background: "rgba(96,165,250,0.12)", border: `1px solid rgba(96,165,250,${activeTransfer ? 0.6 : 0.3})`, color: "var(--blue, #60a5fa)", fontSize: 15, fontWeight: 800, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>â†ª</button>
+                            style={{ width: 32, height: 32, borderRadius: 10, background: "rgba(96,165,250,0.12)", border: `1px solid rgba(96,165,250,${activeTransfer ? 0.6 : 0.3})`, color: "var(--blue, #60a5fa)", fontSize: 15, fontWeight: 800, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>↪</button>
                         )}
                         {overall === 'active' && activeTransfer && (
                           <button onClick={() => handleEndTransfer(activeTransfer)} title="Return to home branch"
-                            style={{ width: 32, height: 32, borderRadius: 10, background: "var(--green-bg)", border: "1px solid rgba(74,222,128,0.3)", color: "var(--green)", fontSize: 15, fontWeight: 800, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>â†©</button>
+                            style={{ width: 32, height: 32, borderRadius: 10, background: "var(--green-bg)", border: "1px solid rgba(74,222,128,0.3)", color: "var(--green)", fontSize: 15, fontWeight: 800, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>↩</button>
                         )}
                         <IconBtn name={overall === 'active' ? 'close' : 'check'} onClick={() => handleToggleStatus(s, !(overall === 'active'))} variant={overall === 'active' ? 'danger' : 'success'} title={overall === 'active' ? "Mark as Exited" : "Activate"} />
                         {!isAccountant && <IconBtn name="del" onClick={() => handleDelete(s.id)} variant="danger" title="Delete" />}
@@ -948,7 +948,7 @@ export default function StaffPage() {
       </Card>
 
       {/* Employee History Log Modal */}
-      <Modal isOpen={!!historyModal} onClose={() => setHistoryModal(null)} title={`Employee Log â€” ${historyModal?.name || ''}`} width={620}>
+      <Modal isOpen={!!historyModal} onClose={() => setHistoryModal(null)} title={`Employee Log — ${historyModal?.name || ''}`} width={620}>
         {historyModal && (() => {
           const sHist = salaryHistory.filter(h => h.staff_id === historyModal.id);
           const sLog = statusLog.filter(l => l.staff_id === historyModal.id);
@@ -960,8 +960,8 @@ export default function StaffPage() {
               date: h.effective_from,
               type: 'salary',
               action: 'Salary Changed',
-              details: `${INR(h.old_salary || 0)} â†’ ${INR(h.salary)}${h.old_salary != null && h.salary > h.old_salary ? ` (+${INR(h.salary - h.old_salary)} increment)` : ''}`,
-              by: h.changed_by || 'â€”',
+              details: `${INR(h.old_salary || 0)} → ${INR(h.salary)}${h.old_salary != null && h.salary > h.old_salary ? ` (+${INR(h.salary - h.old_salary)} increment)` : ''}`,
+              by: h.changed_by || '—',
               color: 'accent',
             })),
             ...sLog.map(l => ({
@@ -969,15 +969,15 @@ export default function StaffPage() {
               type: 'status',
               action: l.action === 'activated' ? 'Activated' : l.action === 'deactivated' ? 'Deactivated' : l.action,
               details: l.action === 'deactivated' ? `Exit date set: ${l.date}` : 'Rejoined / Reactivated',
-              by: l.by || 'â€”',
+              by: l.by || '—',
               color: l.action === 'activated' ? 'green' : 'red',
             })),
             ...sTransfers.map(t => ({
               date: t.start_date,
               type: 'transfer',
               action: t.status === 'active' ? 'Transferred' : 'Transfer Ended',
-              details: `${t.from_branch_name || 'â€”'} â†’ ${t.to_branch_name || 'â€”'}${t.end_date ? ` (until ${t.end_date})` : ''}${t.reason ? ` â€¢ ${t.reason}` : ''}`,
-              by: t.created_by || 'â€”',
+              details: `${t.from_branch_name || '—'} → ${t.to_branch_name || '—'}${t.end_date ? ` (until ${t.end_date})` : ''}${t.reason ? ` • ${t.reason}` : ''}`,
+              by: t.created_by || '—',
               color: t.status === 'active' ? 'blue' : 'accent',
             })),
           ].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -987,12 +987,12 @@ export default function StaffPage() {
               {/* Employee Info Card */}
               <div style={{ background: "var(--bg4)", padding: 16, borderRadius: 10 }}>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, fontSize: 12 }}>
-                  <div><span style={{ color: "var(--text3)" }}>Branch:</span> <strong>{b?.name || 'â€”'}</strong></div>
-                  <div><span style={{ color: "var(--text3)" }}>Role:</span> <strong>{historyModal.role || 'â€”'}</strong></div>
-                  <div><span style={{ color: "var(--text3)" }}>Joined:</span> <strong>{historyModal.join || 'â€”'}</strong></div>
+                  <div><span style={{ color: "var(--text3)" }}>Branch:</span> <strong>{b?.name || '—'}</strong></div>
+                  <div><span style={{ color: "var(--text3)" }}>Role:</span> <strong>{historyModal.role || '—'}</strong></div>
+                  <div><span style={{ color: "var(--text3)" }}>Joined:</span> <strong>{historyModal.join || '—'}</strong></div>
                   <div><span style={{ color: "var(--text3)" }}>Status:</span> <strong style={{ color: historyModal.exit_date ? "var(--red)" : "var(--green)" }}>{historyModal.exit_date ? `Exited ${historyModal.exit_date}` : 'Active'}</strong></div>
                   <div><span style={{ color: "var(--text3)" }}>Current Salary:</span> <strong style={{ color: "var(--accent)" }}>{INR(historyModal.salary)}</strong></div>
-                  <div><span style={{ color: "var(--text3)" }}>Mobile:</span> <strong>{historyModal.mobile || 'â€”'}</strong></div>
+                  <div><span style={{ color: "var(--text3)" }}>Mobile:</span> <strong>{historyModal.mobile || '—'}</strong></div>
                 </div>
               </div>
 
@@ -1028,7 +1028,7 @@ export default function StaffPage() {
       </Modal>
 
       {/* Monthly Breakdown Modal (yearly view) */}
-      <Modal isOpen={!!monthlyLogModal} onClose={() => setMonthlyLogModal(null)} title={`Monthly Breakdown â€” ${monthlyLogModal?.name || ''}`} width={520}>
+      <Modal isOpen={!!monthlyLogModal} onClose={() => setMonthlyLogModal(null)} title={`Monthly Breakdown — ${monthlyLogModal?.name || ''}`} width={520}>
         {monthlyLogModal && (() => {
           const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
           const limit = filterYear === NOW.getFullYear() ? NOW.getMonth() + 1 : 12;
@@ -1086,7 +1086,7 @@ export default function StaffPage() {
   );
 }
 
-// â”€â”€ Sub-components â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Sub-components ───────────────────────────────────────
 function SectionLabel({ children }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 2, marginBottom: -8 }}>
