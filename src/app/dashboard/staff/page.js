@@ -514,8 +514,20 @@ export default function StaffPage() {
                   </FormField>
                   <div style={{ fontSize: 12, color: "var(--text3)", paddingBottom: 14 }}>
                     {increment && Number(increment) ? (
-                      <span>New Salary: <strong style={{ color: "var(--green)", fontSize: 14 }}>{INR(Number(form.salary))}</strong></span>
-                    ) : null}
+                      <span>
+                        New Salary: <strong style={{ color: "var(--green)", fontSize: 14 }}>{INR(Number(form.salary))}</strong>
+                        <br />
+                        Increment date: <strong>{new Date().toLocaleDateString("en-GB")}</strong> <span style={{ color: "var(--text4)" }}>(auto)</span>
+                      </span>
+                    ) : (() => {
+                      const existing = staff.find(x => x.id === editId);
+                      return existing?.last_increment_date ? (
+                        <span>
+                          Last increment: <strong>{new Date(existing.last_increment_date).toLocaleDateString("en-GB")}</strong>
+                          {existing.last_increment_amount ? <> <span style={{ color: "var(--green)" }}>(+{INR(Number(existing.last_increment_amount))})</span></> : null}
+                        </span>
+                      ) : null;
+                    })()}
                   </div>
                 </div>
               )}
