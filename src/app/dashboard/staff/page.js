@@ -195,6 +195,13 @@ export default function StaffPage() {
     if (isAdmin && editId) {
       payload.pending_setup = false;
     }
+    // Auto-capture the increment date on the staff record when an admin applies
+    // an increment, so the date is stamped without a manual field.
+    const incAmt = Number(increment) || 0;
+    if (editId && isAdmin && incAmt > 0) {
+      payload.last_increment_date = new Date().toISOString().split("T")[0];
+      payload.last_increment_amount = incAmt;
+    }
     try {
       if (editId) {
         const existing = staff.find(x => x.id === editId);
@@ -207,7 +214,8 @@ export default function StaffPage() {
           const effectiveFrom = isInitialAdminSetup
             ? (payload.join || existing.join || new Date().toISOString().split("T")[0])
             : new Date().toISOString().split("T")[0];
-          await addDoc(collection(db, "salary_history"), {
+          // Fire-and-forget: the salary-history log must not hold up the save/modal.
+          addDoc(collection(db, "salary_history"), {
             staff_id: editId,
             staff_name: payload.name,
             old_salary: isInitialAdminSetup ? 0 : (Number(existing.salary) || 0),
@@ -217,7 +225,7 @@ export default function StaffPage() {
             changed_at: new Date().toISOString(),
             // Firestore rejects `undefined` — only include note when there's one.
             note: isInitialAdminSetup ? "Initial salary set by admin (backdated to joining date)" : null,
-          });
+          }).catch((err) => console.error("salary_history log failed:", err));
         }
       } else {
         await addDoc(collection(db, "staff"), payload);
