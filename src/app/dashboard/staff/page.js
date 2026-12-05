@@ -506,8 +506,7 @@ export default function StaffPage() {
         {!isAdmin && <div style={{ fontSize: 11, color: "var(--red)", marginBottom: 16 }}>⚠️ Salary & Incentive % require Admin.</div>}
         <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {editId && (() => {
-            const sal = Number(form.salary) || 0, pct = Number(form.incentive_pct) || 0, tgt = Number(form.target) || 0;
-            const payout = Math.round(sal + tgt * pct / 100);
+            const sal = Number(form.salary) || 0;
             const active = !form.exit_date || new Date(form.exit_date) >= new Date();
             return (
               <div style={{ background: "var(--bg2)", border: "1px solid var(--border)", borderRadius: 14, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
@@ -521,10 +520,9 @@ export default function StaffPage() {
                 {isAdmin && (
                   <div style={{ paddingTop: 12, borderTop: "1px solid var(--border)", display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 8 }}>
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 11, color: "var(--text3)", fontWeight: 600 }}>Est. Payout at Target</div>
-                      <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 2 }}>Base {INR(sal)} + {pct}% on {INR(tgt)}</div>
+                      <div style={{ fontSize: 11, color: "var(--text3)", fontWeight: 600 }}>Monthly Salary</div>
                     </div>
-                    <div style={{ fontSize: 20, fontWeight: 800, color: "var(--accent)", flexShrink: 0, whiteSpace: "nowrap" }}>{INR(payout)}</div>
+                    <div style={{ fontSize: 20, fontWeight: 800, color: "var(--accent)", flexShrink: 0, whiteSpace: "nowrap" }}>{INR(sal)}</div>
                   </div>
                 )}
               </div>
