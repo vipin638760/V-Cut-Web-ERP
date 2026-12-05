@@ -512,26 +512,28 @@ export default function StaffPage() {
                       }
                     }} />
                   </FormField>
-                  <FormField label="Increment Date (auto)">
-                    <input
-                      type="text"
-                      readOnly
-                      value={
-                        increment && Number(increment)
-                          ? new Date().toLocaleDateString("en-GB")
-                          : (staff.find(x => x.id === editId)?.last_increment_date
-                              ? new Date(staff.find(x => x.id === editId).last_increment_date).toLocaleDateString("en-GB")
-                              : "")
-                      }
-                      placeholder="— set on save —"
-                      style={{ cursor: "not-allowed", opacity: 0.85 }}
-                    />
+                  <div>
+                    <FormField label="Increment Date (auto)">
+                      <input
+                        type="text"
+                        readOnly
+                        value={
+                          increment && Number(increment)
+                            ? new Date().toLocaleDateString("en-GB")
+                            : (staff.find(x => x.id === editId)?.last_increment_date
+                                ? new Date(staff.find(x => x.id === editId).last_increment_date).toLocaleDateString("en-GB")
+                                : "")
+                        }
+                        placeholder="— set on save —"
+                        style={{ cursor: "not-allowed", opacity: 0.85 }}
+                      />
+                    </FormField>
                     {increment && Number(increment) ? (
                       <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 6 }}>
                         New Salary: <strong style={{ color: "var(--green)" }}>{INR(Number(form.salary))}</strong>
                       </div>
                     ) : null}
-                  </FormField>
+                  </div>
                 </div>
               )}
             </>
