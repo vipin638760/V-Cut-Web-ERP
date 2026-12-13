@@ -1931,7 +1931,8 @@ function BusinessCalendar({ entries, branches = [], filterYear, filterMonth }) {
   const [hover, setHover] = useState(null);
   const prefix = `${filterYear}-${String(filterMonth).padStart(2, "0")}`;
   const daysInMonth = new Date(filterYear, filterMonth, 0).getDate();
-  const firstDow = new Date(filterYear, filterMonth - 1, 1).getDay(); // 0=Sun
+  // Monday-first: convert JS getDay() (0=Sun) to a Mon=0 … Sun=6 offset.
+  const firstDow = (new Date(filterYear, filterMonth - 1, 1).getDay() + 6) % 7;
   const NOW2 = new Date();
   const todayStr = `${NOW2.getFullYear()}-${String(NOW2.getMonth() + 1).padStart(2, "0")}-${String(NOW2.getDate()).padStart(2, "0")}`;
   const nameOf = (id) => (branches.find(b => b.id === id)?.name || "—").replace("V-CUT ", "");
@@ -1965,7 +1966,7 @@ function BusinessCalendar({ entries, branches = [], filterYear, filterMonth }) {
     return `₹${n}`;
   };
 
-  const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const cells = [];
   for (let i = 0; i < firstDow; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) cells.push(d);
@@ -1997,7 +1998,7 @@ function BusinessCalendar({ entries, branches = [], filterYear, filterMonth }) {
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6, marginBottom: 6 }}>
         {DOW.map((w, i) => (
-          <div key={w} style={{ textAlign: "center", fontSize: 10, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: (i === 0 || i === 6) ? "var(--orange)" : "var(--text3)", opacity: 0.8, paddingBottom: 2 }}>{w}</div>
+          <div key={w} style={{ textAlign: "center", fontSize: 10, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: (i === 5 || i === 6) ? "var(--orange)" : "var(--text3)", opacity: 0.8, paddingBottom: 2 }}>{w}</div>
         ))}
       </div>
 
@@ -2046,12 +2047,17 @@ function BusinessCalendar({ entries, branches = [], filterYear, filterMonth }) {
               )}
 
               {showHover && (
-                <div style={{
+                <div
+                  onWheel={(ev) => ev.stopPropagation()}
+                  style={{
                   position: "absolute", left: "50%", transform: "translateX(-50%)",
-                  [above ? "bottom" : "top"]: "calc(100% + 8px)",
-                  width: 260, maxHeight: 280, overflowY: "auto", zIndex: 20,
+                  // Attach directly to the cell (no gap) so the pointer can travel
+                  // into the popover without leaving the cell's hover subtree.
+                  [above ? "bottom" : "top"]: "100%",
+                  width: 264, maxHeight: 300, overflowY: "auto", overscrollBehavior: "contain", zIndex: 20,
                   background: "var(--bg2)", border: "1px solid var(--border2)", borderRadius: 12,
-                  boxShadow: "0 18px 40px rgba(0,0,0,0.5)", padding: 12, cursor: "default",
+                  boxShadow: "0 18px 40px rgba(0,0,0,0.5)",
+                  padding: 12, [above ? "paddingBottom" : "paddingTop"]: 14, cursor: "default",
                 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 2 }}>
                     <span style={{ fontSize: 12, fontWeight: 800, color: "var(--text)" }}>{new Date(filterYear, filterMonth - 1, d).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" })}</span>
