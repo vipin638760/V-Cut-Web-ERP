@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useRef, useMemo, Fragment } from "react";
+import { useEffect, useState, useRef, useMemo, Fragment, useTransition } from "react";
 import { collection, onSnapshot, query, orderBy, where, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useCurrentUser } from "@/lib/currentUser";
@@ -96,6 +96,13 @@ export default function DashboardPage() {
   const [filterMode, setFilterMode]   = useState("month");
   const [filterYear, setFilterYear]   = useState(NOW.getFullYear());
   const [filterMonth, setFilterMonth] = useState(NOW.getMonth() + 1);
+  // Switching to the year view triggers a heavy synchronous recompute (branch
+  // rollups + 12-month aggregations + charts). Run period changes inside a
+  // transition so the click is non-blocking and we can show a pending spinner
+  // instead of the UI freezing.
+  const [isPending, startTransition] = useTransition();
+  const setFilterModeT = (m) => startTransition(() => setFilterMode(m));
+  const setFilterYearT = (y) => startTransition(() => setFilterYear(y));
 
   const [showAdvLog, setShowAdvLog]   = useState(false);
   const [showProjBreakdown, setShowProjBreakdown] = useState(false);
@@ -628,7 +635,7 @@ export default function DashboardPage() {
             <p style={{ fontSize: 13, color: "var(--text3)", fontWeight: 600, marginTop: 4 }}>Welcome back, {currentUser.name}. Here's your performance overlook.</p>
           </div>
           <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-            <PeriodWidget filterMode={filterMode} setFilterMode={setFilterMode} filterYear={filterYear} setFilterYear={setFilterYear} filterMonth={filterMonth} setFilterMonth={setFilterMonth} />
+            <PeriodWidget filterMode={filterMode} setFilterMode={setFilterModeT} filterYear={filterYear} setFilterYear={setFilterYearT} filterMonth={filterMonth} setFilterMonth={setFilterMonth} />
             <button onClick={() => setShowAdvLog(true)} style={{ background: "rgba(212,175,55, 0.1)", border: "1px solid var(--border)", color: "var(--gold)", padding: "10px 18px", borderRadius: 16, cursor: "pointer", display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 800, transition: "all .2s" }}>
               <Icon name="clock" size={16} /> Advance Log
             </button>
@@ -1173,7 +1180,7 @@ export default function DashboardPage() {
             placeholder="Search branch or employee..."
             style={{ maxWidth: 360 }}
           />
-          <PeriodWidget filterMode={filterMode} setFilterMode={setFilterMode} filterYear={filterYear} setFilterYear={setFilterYear} filterMonth={filterMonth} setFilterMonth={setFilterMonth} />
+          <PeriodWidget filterMode={filterMode} setFilterMode={setFilterModeT} filterYear={filterYear} setFilterYear={setFilterYearT} filterMonth={filterMonth} setFilterMonth={setFilterMonth} />
         </div>
       </div>
 
@@ -1357,6 +1364,13 @@ export default function DashboardPage() {
       {/* Business Calendar — year view: 12-month grid, per-branch totals on hover */}
       {filterMode === "year" && (
         <BusinessYearCalendar entries={entries} branches={branches} filterYear={filterYear} />
+      )}
+
+      {isPending && (
+        <div style={{ position: "fixed", top: 72, left: "50%", transform: "translateX(-50%)", zIndex: 60, display: "flex", alignItems: "center", gap: 10, padding: "9px 16px", borderRadius: 999, background: "var(--bg2)", border: "1px solid rgba(var(--accent-rgb),0.3)", boxShadow: "0 10px 30px rgba(0,0,0,0.45)", backdropFilter: "blur(8px)" }}>
+          <span className="vcut-spin" style={{ width: 15, height: 15, borderRadius: "50%", border: "2px solid rgba(var(--accent-rgb),0.25)", borderTopColor: "var(--accent)", display: "inline-block" }} />
+          <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text)" }}>Loading {filterMode === "year" ? filterYear : "data"}…</span>
+        </div>
       )}
 
       {ToastContainer}

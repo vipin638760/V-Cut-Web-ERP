@@ -447,6 +447,10 @@ body {
 }
 .vcut-nav-ico { transition: color .2s, transform .2s, opacity .2s, background .2s, box-shadow .2s; }
 
+/* Small inline spinner (period-switch pending indicator) */
+@keyframes vcut-spin { to { transform: rotate(360deg); } }
+.vcut-spin { animation: vcut-spin .7s linear infinite; }
+
 /* ── Sidebar section headers ── */
 .vcut-nav-section {
   display: flex;
