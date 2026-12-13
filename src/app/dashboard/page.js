@@ -1354,6 +1354,10 @@ export default function DashboardPage() {
       {filterMode === "month" && (
         <BusinessCalendar entries={entries} branches={branches} filterYear={filterYear} filterMonth={filterMonth} />
       )}
+      {/* Business Calendar — year view: 12-month grid, per-branch totals on hover */}
+      {filterMode === "year" && (
+        <BusinessYearCalendar entries={entries} branches={branches} filterYear={filterYear} />
+      )}
 
       {ToastContainer}
       {/* Projected-cost breakdown modal — leads with Operating Cost as the summary row,
@@ -2061,6 +2065,153 @@ function BusinessCalendar({ entries, branches = [], filterYear, filterMonth }) {
                 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 2 }}>
                     <span style={{ fontSize: 12, fontWeight: 800, color: "var(--text)" }}>{new Date(filterYear, filterMonth - 1, d).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" })}</span>
+                    <span style={{ fontSize: 13, fontWeight: 800, color: "var(--gold)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{INR(cell.total)}</span>
+                  </div>
+                  <div style={{ display: "flex", gap: 12, marginBottom: 8 }}>
+                    <span style={{ fontSize: 10, fontWeight: 700, color: "var(--accent)" }}>● Online {INR(cell.online)}</span>
+                    <span style={{ fontSize: 10, fontWeight: 700, color: "var(--green)" }}>● Cash {INR(cell.cash)}</span>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+                    {rows.map((r, i) => (
+                      <div key={i}>
+                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 2 }}>
+                          <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--text2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 150 }}>{r.name}</span>
+                          <span style={{ fontSize: 10.5, fontWeight: 800, color: "var(--text)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{compact(r.total)}</span>
+                        </div>
+                        <div style={{ display: "flex", height: 7, borderRadius: 4, overflow: "hidden", background: "var(--bg4)", width: `${Math.max(6, (r.total / bMax) * 100)}%` }}>
+                          <div style={{ width: `${r.total ? (r.online / r.total) * 100 : 0}%`, background: "var(--accent)" }} />
+                          <div style={{ width: `${r.total ? (r.cash / r.total) * 100 : 0}%`, background: "var(--green)" }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
+// ─── Business Calendar (year mode) ──────────────────────────────────────────
+// 12-month grid for the selected year. Each month cell shows network-wide
+// Online + Cash business; hover → per-branch totals for that month.
+function BusinessYearCalendar({ entries, branches = [], filterYear }) {
+  const [hover, setHover] = useState(null);
+  const prefix = `${filterYear}-`;
+  const NOW2 = new Date();
+  const curY = NOW2.getFullYear(), curM = NOW2.getMonth();
+  const nameOf = (id) => (branches.find(b => b.id === id)?.name || "—").replace("V-CUT ", "");
+
+  const byMonth = Array.from({ length: 12 }, () => ({ online: 0, cash: 0, total: 0, branches: new Map() }));
+  entries.forEach(e => {
+    if (!e.date || !e.date.startsWith(prefix)) return;
+    const m = Number(e.date.slice(5, 7)) - 1;
+    if (m < 0 || m > 11) return;
+    const on = Number(e.online) || 0, ca = Number(e.cash) || 0;
+    const cell = byMonth[m];
+    cell.online += on; cell.cash += ca; cell.total += on + ca;
+    if (e.branch_id) {
+      const r = cell.branches.get(e.branch_id) || { name: nameOf(e.branch_id), online: 0, cash: 0, total: 0 };
+      r.online += on; r.cash += ca; r.total += on + ca;
+      cell.branches.set(e.branch_id, r);
+    }
+  });
+
+  const maxMonth = Math.max(1, ...byMonth.map(c => c.total));
+  const yOnline = byMonth.reduce((s, c) => s + c.online, 0);
+  const yCash = byMonth.reduce((s, c) => s + c.cash, 0);
+  const yTotal = yOnline + yCash;
+
+  const compact = (n) => {
+    if (n >= 10000000) return `₹${(n / 10000000).toFixed(2)}Cr`;
+    if (n >= 100000) return `₹${(n / 100000).toFixed(1)}L`;
+    if (n >= 1000) return `₹${Math.round(n / 1000)}k`;
+    return `₹${n}`;
+  };
+
+  const COLS = 4, totalRows = 3;
+  const Chip = ({ label, value, color }) => (
+    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <span style={{ width: 8, height: 8, borderRadius: 2, background: color }} />
+      <span style={{ fontSize: 10, fontWeight: 700, color: "var(--text3)", textTransform: "uppercase", letterSpacing: 0.8 }}>{label}</span>
+      <span style={{ fontSize: 12, fontWeight: 800, color: "var(--text)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{INR(value)}</span>
+    </div>
+  );
+
+  return (
+    <Card style={{ padding: 20, overflow: "visible" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
+        <div>
+          <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0, fontFamily: "var(--font-headline, var(--font-outfit))", display: "flex", alignItems: "center", gap: 8 }}>
+            <Icon name="calendar" size={16} /> Business Calendar
+          </h3>
+          <div style={{ fontSize: 11, color: "var(--text3)", fontWeight: 600, marginTop: 3 }}>{filterYear} · network-wide · hover a month for branch split</div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+          <Chip label="Online" value={yOnline} color="var(--accent)" />
+          <Chip label="Cash" value={yCash} color="var(--green)" />
+          <Chip label="Total" value={yTotal} color="var(--gold)" />
+        </div>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${COLS}, 1fr)`, gap: 10 }}>
+        {byMonth.map((cell, m) => {
+          const label = new Date(filterYear, m, 1).toLocaleString("en-US", { month: "short" });
+          const isCur = filterYear === curY && m === curM;
+          const isFuture = filterYear > curY || (filterYear === curY && m > curM);
+          const has = cell.total > 0;
+          const intensity = has ? 0.1 + 0.55 * (cell.total / maxMonth) : 0;
+          const rowIdx = Math.floor(m / COLS);
+          const above = rowIdx >= totalRows - 1;
+          const rows = Array.from(cell.branches.values()).sort((a, b) => b.total - a.total);
+          const bMax = Math.max(1, ...rows.map(r => r.total));
+          const showHover = hover === m && has;
+          return (
+            <div key={m}
+              onMouseEnter={() => setHover(m)} onMouseLeave={() => setHover(h => (h === m ? null : h))}
+              style={{
+                position: "relative", minHeight: 92, borderRadius: 12, padding: "11px 12px",
+                background: has ? `rgba(var(--accent-rgb), ${intensity})` : "var(--bg3)",
+                border: isCur ? "1.5px solid var(--accent)" : "1px solid var(--border)",
+                opacity: isFuture ? 0.4 : 1, cursor: has ? "pointer" : "default",
+                display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 8,
+                transition: "transform .12s, box-shadow .12s",
+                transform: showHover ? "translateY(-2px)" : "none",
+                boxShadow: showHover ? "0 10px 26px rgba(0,0,0,0.4)" : "none",
+                zIndex: showHover ? 5 : 1,
+              }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ fontSize: 13, fontWeight: 800, color: isCur ? "var(--accent)" : "var(--text2)", textTransform: "uppercase", letterSpacing: 0.5 }}>{label}</span>
+                {isCur && <span style={{ fontSize: 8, fontWeight: 800, color: "var(--accent)", textTransform: "uppercase", letterSpacing: 0.5 }}>Now</span>}
+              </div>
+              {has ? (
+                <>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: "var(--text)", fontFamily: "var(--font-headline, var(--font-outfit))", lineHeight: 1 }}>{compact(cell.total)}</div>
+                  <div style={{ display: "flex", height: 5, borderRadius: 3, overflow: "hidden", background: "var(--bg4)" }}>
+                    <div style={{ width: `${cell.total ? (cell.online / cell.total) * 100 : 0}%`, background: "var(--accent)" }} />
+                    <div style={{ width: `${cell.total ? (cell.cash / cell.total) * 100 : 0}%`, background: "var(--green)" }} />
+                  </div>
+                </>
+              ) : (
+                <div style={{ fontSize: 11, color: "var(--text3)", opacity: 0.5 }}>{isFuture ? "" : "— no business"}</div>
+              )}
+
+              {showHover && (
+                <div
+                  onWheel={(ev) => ev.stopPropagation()}
+                  style={{
+                    position: "absolute", left: "50%", transform: "translateX(-50%)",
+                    [above ? "bottom" : "top"]: "100%",
+                    width: 264, maxHeight: 300, overflowY: "auto", overscrollBehavior: "contain", zIndex: 20,
+                    background: "var(--bg2)", border: "1px solid var(--border2)", borderRadius: 12,
+                    boxShadow: "0 18px 40px rgba(0,0,0,0.5)",
+                    padding: 12, [above ? "paddingBottom" : "paddingTop"]: 14, cursor: "default",
+                  }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 2 }}>
+                    <span style={{ fontSize: 12, fontWeight: 800, color: "var(--text)" }}>{new Date(filterYear, m, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" })}</span>
                     <span style={{ fontSize: 13, fontWeight: 800, color: "var(--gold)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{INR(cell.total)}</span>
                   </div>
                   <div style={{ display: "flex", gap: 12, marginBottom: 8 }}>
