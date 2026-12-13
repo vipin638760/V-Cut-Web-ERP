@@ -640,27 +640,27 @@ export const SidebarItem = memo(function SidebarItem({ id, icon, label, isActive
       style={{
         width: "100%", display: "flex", alignItems: "center", gap: collapsed ? 0 : 12,
         justifyContent: collapsed ? "center" : "flex-start",
-        padding: collapsed ? "9px 0" : "9px 14px", border: "none",
-        background: isActive ? "rgba(var(--accent-rgb), 0.12)" : "transparent",
+        padding: collapsed ? "8px 0" : "8px 12px", border: "none",
+        background: isActive ? "linear-gradient(90deg, rgba(var(--accent-rgb),0.18), rgba(var(--accent-rgb),0.04))" : "transparent",
         color: isActive ? "var(--text)" : "var(--text2)", cursor: "pointer", transition: "all 0.2s",
-        position: "relative", textAlign: "left", borderRadius: 10, margin: "1px 0",
+        position: "relative", textAlign: "left", borderRadius: 12, margin: "1px 0",
       }}>
-      {isActive && <div style={{ position: "absolute", left: 0, top: "22%", bottom: "22%", width: 3, background: "var(--accent)", borderRadius: "0 3px 3px 0", boxShadow: "0 0 8px rgba(var(--accent-rgb),0.6)" }} />}
+      {isActive && <div style={{ position: "absolute", left: 0, top: "18%", bottom: "18%", width: 3.5, background: "var(--accent)", borderRadius: "0 4px 4px 0", boxShadow: "0 0 10px rgba(var(--accent-rgb),0.7)" }} />}
       <span className="vcut-nav-ico" style={{
-        width: 30, height: 30, borderRadius: 8, flexShrink: 0,
+        width: 34, height: 34, borderRadius: 10, flexShrink: 0,
         display: "inline-flex", alignItems: "center", justifyContent: "center",
-        background: isActive ? "rgba(var(--accent-rgb),0.16)" : "transparent",
-        color: isActive ? "var(--accent)" : "var(--text3)",
-        opacity: isActive ? 1 : 0.9,
+        background: isActive ? "var(--accent)" : "var(--bg4)",
+        color: isActive ? "#000" : "var(--text3)",
+        boxShadow: isActive ? "0 3px 12px rgba(var(--accent-rgb),0.45)" : "none",
       }}>
         <Icon name={icon} size={17} />
       </span>
       {!collapsed && (
-        <span style={{ fontSize: 13, fontWeight: isActive ? 700 : 600, letterSpacing: "0.1px", fontFamily: "var(--font-body, var(--font-outfit))", opacity: isActive ? 1 : 0.82, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <span style={{ fontSize: 13.5, fontWeight: isActive ? 700 : 600, letterSpacing: "0.1px", fontFamily: "var(--font-body, var(--font-outfit))", color: isActive ? "var(--text)" : "var(--text2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {label}
         </span>
       )}
-      {neon && !collapsed && <div style={{ marginLeft: "auto", width: 6, height: 6, borderRadius: "50%", background: "var(--accent)" }} />}
+      {neon && !collapsed && <div style={{ marginLeft: "auto", width: 7, height: 7, borderRadius: "50%", background: "var(--accent)", boxShadow: "0 0 8px rgba(var(--accent-rgb),0.8)" }} />}
     </button>
   );
 });
