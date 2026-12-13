@@ -3,7 +3,7 @@ import { useEffect, useState, useRef, useMemo, Fragment, useTransition } from "r
 import { collection, onSnapshot, query, orderBy, where, doc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useCurrentUser } from "@/lib/currentUser";
-import { INR, MONTHS, staffBillingInPeriod, makeFilterPrefix, periodLabel, proRataSalary, salaryByBranchForMonth, branchSalaryShare, staffLeavesInMonth, staffStatusForMonth, staffIncentivesInPeriod, parseLocalDate, getMonthlyFixed, MASK, computeIncentiveExpense, toTitleCase, shiftMonth, lastDayWithData, cumulativeCollection, fmtDelta } from "@/lib/calculations";
+import { INR, MONTHS, staffBillingInPeriod, makeFilterPrefix, periodLabel, proRataSalary, salaryByBranchForMonth, staffLeavesInMonth, staffStatusForMonth, staffIncentivesInPeriod, parseLocalDate, getMonthlyFixed, MASK, computeIncentiveExpense, toTitleCase, shiftMonth, lastDayWithData, cumulativeCollection, fmtDelta } from "@/lib/calculations";
 import { PeriodWidget, ToggleGroup, Card, Pill, TH, TD, Icon, Modal, TabNav, ProgressBar, BranchEmployeeSearch, useToast } from "@/components/ui";
 import { useRouter } from "next/navigation";
 import VLoader from "@/components/VLoader";
@@ -229,6 +229,69 @@ export default function DashboardPage() {
   const staffByIdMap = new Map(staff.map(s => [s.id, s]));
   const branchesByIdMap = new Map(branches.map(b => [b.id, b]));
 
+  // ── Month-scoped indexes ──
+  // **Why:** year mode used to call salaryByBranchForMonth once per branch per
+  // month (~190×) and branchSalaryShare once per branch×month×staff (~18k×),
+  // each rescanning the FULL entries array → billions of ops, freezing the UI
+  // for seconds. proRataSalary / presentDaysByBranch only read entries whose
+  // date starts with the month, so month subsets give identical results.
+  // **How to apply:** use monthEntriesOf / salByBranchMonth / salaryShareOf /
+  // leavesInMonth here instead of the raw helpers with the full entries array.
+  const entriesByMonth = new Map();
+  for (const e of entries) {
+    if (!e || !e.date) continue;
+    const k = e.date.slice(0, 7);
+    let arr = entriesByMonth.get(k);
+    if (!arr) { arr = []; entriesByMonth.set(k, arr); }
+    arr.push(e);
+  }
+  const monthEntriesOf = (mPrefix) => entriesByMonth.get(mPrefix) || [];
+  const _salMemo = new Map();
+  const salByBranchMonth = (mPrefix) => {
+    let v = _salMemo.get(mPrefix);
+    if (!v) { v = salaryByBranchForMonth(mPrefix, monthEntriesOf(mPrefix), branches, salHistory, staff, globalSettings, leaves); _salMemo.set(mPrefix, v); }
+    return v;
+  };
+  const _presMemo = new Map();
+  const presenceOf = (mPrefix) => {
+    let idx = _presMemo.get(mPrefix);
+    if (idx) return idx;
+    const sets = new Map();
+    for (const e of monthEntriesOf(mPrefix)) {
+      if (!e.branch_id) continue;
+      for (const x of (e.staff_billing || [])) {
+        if (!x || x.present === false) continue;
+        let byB = sets.get(x.staff_id);
+        if (!byB) { byB = new Map(); sets.set(x.staff_id, byB); }
+        let s = byB.get(e.branch_id);
+        if (!s) { s = new Set(); byB.set(e.branch_id, s); }
+        s.add(e.date);
+      }
+    }
+    idx = new Map();
+    sets.forEach((byB, sid) => {
+      const m = new Map(); let total = 0;
+      byB.forEach((s, bid) => { m.set(bid, s.size); total += s.size; });
+      idx.set(sid, { m, total });
+    });
+    _presMemo.set(mPrefix, idx);
+    return idx;
+  };
+  // Same result as branchSalaryShare(sid, mPrefix, branchId, entries, home).
+  const salaryShareOf = (sid, mPrefix, branchId, homeBranchId) => {
+    const p = presenceOf(mPrefix).get(sid);
+    if (!p || p.total === 0) return homeBranchId === branchId ? 1 : 0;
+    return (p.m.get(branchId) || 0) / p.total;
+  };
+  // Same result (and accumulation order) as staffLeavesInMonth(sid, mPrefix, leaves).
+  const _leaveIdx = new Map();
+  for (const l of (leaves || [])) {
+    if (!l || l.status !== 'approved' || !l.date) continue;
+    const k = `${l.staff_id}|${l.date.slice(0, 7)}`;
+    _leaveIdx.set(k, (_leaveIdx.has(k) ? _leaveIdx.get(k) : 0) + (l.days || 1));
+  }
+  const leavesInMonth = (sid, mPrefix) => _leaveIdx.get(`${sid}|${mPrefix}`) || 0;
+
   // Per-month network EXPENSE (Jan..Dec of filterYear) for the yearly
   // Monthly-Business chart's expense overlay. Mirrors the Operating Cost
   // formula — variable (incentive + material + other/petrol) + fixed + salary +
@@ -246,9 +309,9 @@ export default function DashboardPage() {
   const _gstPct = globalSettings?.gst_pct || 0;
   for (let m = 0; m < 12; m++) {
     const mPrefix = `${filterYear}-${String(m + 1).padStart(2, '0')}`;
-    const mEntries = entries.filter(e => e.date && e.date.startsWith(mPrefix));
+    const mEntries = monthEntriesOf(mPrefix);
     if (mEntries.length === 0) continue;
-    const salMap = salaryByBranchForMonth(mPrefix, entries, branches, salHistory, staff, globalSettings, leaves);
+    const salMap = salByBranchMonth(mPrefix);
     branches.forEach(b => {
       const bEntries = mEntries.filter(e => e.branch_id === b.id);
       const releasesB = incentiveReleases.filter(r => r.branch_id === b.id && (r.period_from || (r.released_at || "").slice(0, 10) || "").startsWith(mPrefix));
@@ -357,14 +420,14 @@ export default function DashboardPage() {
       // Salary expense follows where work physically happened: this branch's
       // share of every staff member's attendance-gated month salary, split by
       // days present per branch.
-      actualSalary += (salaryByBranchForMonth(mPrefix, entries, branches, salHistory, staff, globalSettings, leaves).get(b.id) || 0);
-      actualLeaves += activeStaffInMonth.reduce((s, st) => s + staffLeavesInMonth(st.id, mPrefix, leaves), 0);
+      actualSalary += (salByBranchMonth(mPrefix).get(b.id) || 0);
+      actualLeaves += activeStaffInMonth.reduce((s, st) => s + leavesInMonth(st.id, mPrefix), 0);
       // Projected (un-capped) salary, same branch split. Iterate ALL staff and
       // weight by this branch's present-days share so staff borrowed in are
       // counted and staff lent out only contribute their here-portion. Current
       // month's share is days-so-far — projection assumes the mix holds.
       projectedSalary += staff.reduce((s, st) => {
-        const share = branchSalaryShare(st.id, mPrefix, b.id, entries, st.branch_id);
+        const share = salaryShareOf(st.id, mPrefix, b.id, st.branch_id);
         if (!share) return s;
         if (staffStatusForMonth(st, mPrefix).status === 'inactive') return s;
         const baseSal = Number(st.salary) || 0;
@@ -379,7 +442,7 @@ export default function DashboardPage() {
         if (b.type === 'mens' && globalSettings?.mens_leaves !== undefined) q = globalSettings.mens_leaves;
         if (b.type === 'unisex' && globalSettings?.unisex_leaves !== undefined) q = globalSettings.unisex_leaves;
         const proPaid = Math.ceil(q * cal / daysInMo);
-        const mL = staffLeavesInMonth(st.id, mPrefix, leaves);
+        const mL = leavesInMonth(st.id, mPrefix);
         const unpaid = Math.max(0, mL - proPaid);
         const payable = Math.max(0, cal - unpaid);
         return s + Math.round((baseSal / daysInMo) * payable * share);
@@ -501,8 +564,8 @@ export default function DashboardPage() {
       // we loop up to factor (which is the effective number of months passed)
       for (let m = startM; m <= endM; m++) {
         const mPrefix = `${filterYear}-${String(m).padStart(2, '0')}`;
-        periodSalary += proRataSalary(s, mPrefix, branches, salHistory, staff, globalSettings, leaves, entries);
-        periodLeaves += staffLeavesInMonth(s.id, mPrefix, leaves);
+        periodSalary += proRataSalary(s, mPrefix, branches, salHistory, staff, globalSettings, leaves, monthEntriesOf(mPrefix));
+        periodLeaves += leavesInMonth(s.id, mPrefix);
       }
 
       return { s, b, sale, tgt, pct: Math.min(Math.round(sale / tgt * 100), 100), periodSalary, periodLeaves };
@@ -1944,27 +2007,40 @@ function MiniKPI({ label, value, sub, color }) {
 // clears when the new view is ready.
 function PeriodLoader({ active, label }) {
   const [pct, setPct] = useState(0);
+  const [phase, setPhase] = useState("idle"); // idle | run | done
+  const shownRef = useRef(false);
   useEffect(() => {
-    if (!active) { setPct(0); return; }
-    setPct(10);
-    const id = setInterval(() => {
-      setPct(p => (p >= 95 ? 95 : p + Math.max(1, Math.round((96 - p) * 0.14))));
-    }, 110);
-    return () => clearInterval(id);
+    if (active) {
+      shownRef.current = true;
+      setPhase("run");
+      setPct(8);
+      const id = setInterval(() => {
+        setPct(p => (p >= 95 ? 95 : p + Math.max(1, Math.round((96 - p) * 0.16))));
+      }, 90);
+      return () => clearInterval(id);
+    }
+    if (!shownRef.current) return;
+    // Finished: show 100% briefly, then fade out.
+    setPct(100);
+    setPhase("done");
+    const t = setTimeout(() => { shownRef.current = false; setPhase("idle"); setPct(0); }, 320);
+    return () => clearTimeout(t);
   }, [active]);
-  if (!active) return null;
+  if (phase === "idle") return null;
   return (
     <div style={{
       position: "fixed", inset: 0, zIndex: 9999,
       display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 20,
       background: "rgba(2,6,23,0.72)", backdropFilter: "blur(5px)",
+      opacity: phase === "done" ? 0 : 1, transition: "opacity .3s ease .05s",
     }}>
       <VLoader fullscreen={false} size={0.62} label={`Loading ${label}`} />
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, marginTop: -40 }}>
         <div style={{ width: 220, height: 7, borderRadius: 999, background: "rgba(var(--accent-rgb),0.15)", overflow: "hidden" }}>
-          <div style={{ width: `${pct}%`, height: "100%", background: "linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #fff))", borderRadius: 999, boxShadow: "0 0 10px rgba(var(--accent-rgb),0.6)", transition: "width .16s ease" }} />
+          {/* Compositor-driven fill: keeps moving even while the main thread is busy computing. */}
+          <div className={`vcut-progress-fill${phase === "done" ? " done" : ""}`} />
         </div>
-        <div style={{ fontSize: 13, fontWeight: 800, color: "var(--accent)", fontFamily: "var(--font-headline, var(--font-outfit))", letterSpacing: 1 }}>{pct}%</div>
+        <div style={{ fontSize: 13, fontWeight: 800, color: "var(--accent)", fontFamily: "var(--font-headline, var(--font-outfit))", letterSpacing: 1, fontVariantNumeric: "tabular-nums" }}>{pct}%</div>
       </div>
     </div>
   );
