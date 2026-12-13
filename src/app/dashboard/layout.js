@@ -501,13 +501,16 @@ export default function DashboardLayout({ children }) {
 // Fixed vertical drag-to-scroll slider on the right edge of the viewport. Only shows
 // when the page has scrollable vertical overflow, so tall pages get a drag handle and
 // short ones stay clean. Mirrors + drives window.scrollY.
+// Back-to-top FAB with a scroll-progress ring. Fades in after the user scrolls
+// down; the ring tracks how far through the page they are. Replaces the old
+// full-height vertical range slider (clunky native thumb).
 function PageScrollSlider() {
-  const [state, setState] = useState({ y: 0, max: 0, overflow: false });
+  const [state, setState] = useState({ y: 0, max: 0 });
 
   useEffect(() => {
     const check = () => {
       const max = Math.max(0, (document.documentElement.scrollHeight || 0) - (window.innerHeight || 0));
-      setState({ y: window.scrollY || 0, max, overflow: max > 80 });
+      setState({ y: window.scrollY || 0, max });
     };
     check();
     window.addEventListener("scroll", check, { passive: true });
@@ -517,33 +520,35 @@ function PageScrollSlider() {
     return () => { window.removeEventListener("scroll", check); window.removeEventListener("resize", check); ro.disconnect(); };
   }, []);
 
-  if (!state.overflow) return null;
+  const scrollable = state.max > 120;
+  const show = scrollable && state.y > 300;
+  const pct = state.max > 0 ? Math.min(1, state.y / state.max) : 0;
+  const R = 21, CIRC = 2 * Math.PI * R;
+
   return (
-    <div style={{
-      position: "fixed", right: 8, top: "50%", transform: "translateY(-50%)",
-      zIndex: 50, display: "flex", flexDirection: "column", alignItems: "center",
-      gap: 6, padding: "8px 4px", background: "rgba(var(--accent-rgb),0.08)",
-      border: "1px solid rgba(var(--accent-rgb),0.2)", borderRadius: 12,
-      backdropFilter: "blur(8px)",
-    }}>
-      <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-        aria-label="Scroll to top"
-        style={{ background: "none", border: "none", color: "var(--accent)", cursor: "pointer", fontSize: 14, fontWeight: 800, padding: 2 }}>⇈</button>
-      <input type="range" min={0} max={Math.max(1, state.max)} value={state.y}
-        onChange={(e) => window.scrollTo({ top: Number(e.target.value) })}
-        aria-label="Page vertical scroll"
-        className="page-scroll-slider"
-        style={{
-          writingMode: "bt-lr",
-          WebkitAppearance: "slider-vertical",
-          appearance: "slider-vertical",
-          width: 6, height: 220,
-          accentColor: "var(--accent)",
-        }} />
-      <button type="button" onClick={() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" })}
-        aria-label="Scroll to bottom"
-        style={{ background: "none", border: "none", color: "var(--accent)", cursor: "pointer", fontSize: 14, fontWeight: 800, padding: 2 }}>⇊</button>
-    </div>
+    <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+      aria-label="Back to top" title="Back to top"
+      style={{
+        position: "fixed", right: 22, bottom: 26, zIndex: 50,
+        width: 50, height: 50, borderRadius: "50%", padding: 0,
+        display: "inline-flex", alignItems: "center", justifyContent: "center",
+        background: "var(--bg2)", border: "1px solid rgba(var(--accent-rgb),0.3)",
+        color: "var(--accent)", cursor: "pointer",
+        boxShadow: "0 10px 28px rgba(0,0,0,0.4)", backdropFilter: "blur(8px)",
+        opacity: show ? 1 : 0,
+        transform: show ? "translateY(0) scale(1)" : "translateY(14px) scale(0.9)",
+        pointerEvents: show ? "auto" : "none",
+        transition: "opacity .25s ease, transform .25s ease",
+      }}>
+      <svg width="50" height="50" viewBox="0 0 50 50" style={{ position: "absolute", inset: 0, transform: "rotate(-90deg)" }}>
+        <circle cx="25" cy="25" r={R} fill="none" stroke="rgba(var(--accent-rgb),0.15)" strokeWidth="3" />
+        <circle cx="25" cy="25" r={R} fill="none" stroke="var(--accent)" strokeWidth="3" strokeLinecap="round"
+          strokeDasharray={CIRC} strokeDashoffset={CIRC * (1 - pct)} style={{ transition: "stroke-dashoffset .1s linear" }} />
+      </svg>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+        <polyline points="18 15 12 9 6 15" />
+      </svg>
+    </button>
   );
 }
 
