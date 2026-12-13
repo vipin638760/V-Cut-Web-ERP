@@ -6,6 +6,7 @@ import { useCurrentUser } from "@/lib/currentUser";
 import { INR, MONTHS, staffBillingInPeriod, makeFilterPrefix, periodLabel, proRataSalary, salaryByBranchForMonth, branchSalaryShare, staffLeavesInMonth, staffStatusForMonth, staffIncentivesInPeriod, parseLocalDate, getMonthlyFixed, MASK, computeIncentiveExpense, toTitleCase, shiftMonth, lastDayWithData, cumulativeCollection, fmtDelta } from "@/lib/calculations";
 import { PeriodWidget, ToggleGroup, Card, Pill, TH, TD, Icon, Modal, TabNav, ProgressBar, BranchEmployeeSearch, useToast } from "@/components/ui";
 import { useRouter } from "next/navigation";
+import VLoader from "@/components/VLoader";
 // ExcelJS is ~200KB — load only when Export is actually used.
 let _excelJSPromise = null;
 const loadExcelJS = () => {
@@ -1366,12 +1367,7 @@ export default function DashboardPage() {
         <BusinessYearCalendar entries={entries} branches={branches} filterYear={filterYear} />
       )}
 
-      {isPending && (
-        <div style={{ position: "fixed", top: 72, left: "50%", transform: "translateX(-50%)", zIndex: 60, display: "flex", alignItems: "center", gap: 10, padding: "9px 16px", borderRadius: 999, background: "var(--bg2)", border: "1px solid rgba(var(--accent-rgb),0.3)", boxShadow: "0 10px 30px rgba(0,0,0,0.45)", backdropFilter: "blur(8px)" }}>
-          <span className="vcut-spin" style={{ width: 15, height: 15, borderRadius: "50%", border: "2px solid rgba(var(--accent-rgb),0.25)", borderTopColor: "var(--accent)", display: "inline-block" }} />
-          <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text)" }}>Loading {filterMode === "year" ? filterYear : "data"}…</span>
-        </div>
-      )}
+      <PeriodLoader active={isPending} label={filterMode === "year" ? filterYear : "data"} />
 
       {ToastContainer}
       {/* Projected-cost breakdown modal — leads with Operating Cost as the summary row,
@@ -1937,6 +1933,39 @@ function MiniKPI({ label, value, sub, color }) {
       <div style={{ fontSize: 9, fontWeight: 800, color: "var(--text3)", textTransform: "uppercase", letterSpacing: 1.2 }}>{label}</div>
       <div style={{ fontSize: 16, fontWeight: 800, color: color || "var(--text)", marginTop: 4, fontFamily: "var(--font-headline, var(--font-outfit))", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{value}</div>
       {sub && <div style={{ fontSize: 10, color: "var(--text3)", marginTop: 2 }}>{sub}</div>}
+    </div>
+  );
+}
+
+// ─── Period switch loader ───────────────────────────────────────────────────
+// Overlay shown while a Monthly/Yearly (or year) switch computes. Uses the
+// V-Cut logo loader plus an eased progress bar. A real % is not measurable (the
+// heavy recompute is synchronous), so progress eases toward ~95% and the overlay
+// clears when the new view is ready.
+function PeriodLoader({ active, label }) {
+  const [pct, setPct] = useState(0);
+  useEffect(() => {
+    if (!active) { setPct(0); return; }
+    setPct(10);
+    const id = setInterval(() => {
+      setPct(p => (p >= 95 ? 95 : p + Math.max(1, Math.round((96 - p) * 0.14))));
+    }, 110);
+    return () => clearInterval(id);
+  }, [active]);
+  if (!active) return null;
+  return (
+    <div style={{
+      position: "fixed", inset: 0, zIndex: 9999,
+      display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 20,
+      background: "rgba(2,6,23,0.72)", backdropFilter: "blur(5px)",
+    }}>
+      <VLoader fullscreen={false} size={0.62} label={`Loading ${label}`} />
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, marginTop: -40 }}>
+        <div style={{ width: 220, height: 7, borderRadius: 999, background: "rgba(var(--accent-rgb),0.15)", overflow: "hidden" }}>
+          <div style={{ width: `${pct}%`, height: "100%", background: "linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #fff))", borderRadius: 999, boxShadow: "0 0 10px rgba(var(--accent-rgb),0.6)", transition: "width .16s ease" }} />
+        </div>
+        <div style={{ fontSize: 13, fontWeight: 800, color: "var(--accent)", fontFamily: "var(--font-headline, var(--font-outfit))", letterSpacing: 1 }}>{pct}%</div>
+      </div>
     </div>
   );
 }
