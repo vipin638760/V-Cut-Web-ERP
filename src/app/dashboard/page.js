@@ -4,7 +4,7 @@ import { collection, onSnapshot, query, orderBy, where, doc } from "firebase/fir
 import { db } from "@/lib/firebase";
 import { useCurrentUser } from "@/lib/currentUser";
 import { INR, MONTHS, staffBillingInPeriod, makeFilterPrefix, periodLabel, proRataSalary, salaryByBranchForMonth, staffLeavesInMonth, staffStatusForMonth, staffIncentivesInPeriod, parseLocalDate, getMonthlyFixed, MASK, computeIncentiveExpense, toTitleCase, shiftMonth, lastDayWithData, cumulativeCollection, fmtDelta } from "@/lib/calculations";
-import { PeriodWidget, ToggleGroup, Card, Pill, TH, TD, Icon, Modal, TabNav, ProgressBar, BranchEmployeeSearch, useToast } from "@/components/ui";
+import { PeriodWidget, ToggleGroup, Card, Pill, TH, TD, Icon, Modal, TabNav, ProgressBar, BranchEmployeeSearch, SearchSelect, useToast } from "@/components/ui";
 import { useRouter } from "next/navigation";
 import VLoader from "@/components/VLoader";
 // ExcelJS is ~200KB — load only when Export is actually used.
@@ -102,6 +102,7 @@ export default function DashboardPage() {
   // transition so the click is non-blocking and we can show a pending spinner
   // instead of the UI freezing.
   const [isPending, startTransition] = useTransition();
+  const [calScope, setCalScope] = useState("net");
   const setFilterModeT = (m) => startTransition(() => setFilterMode(m));
   const setFilterYearT = (y) => startTransition(() => setFilterYear(y));
 
@@ -1421,14 +1422,9 @@ export default function DashboardPage() {
         />
       )}
 
-      {/* Business Calendar — month grid of network-wide online + cash, per-branch on hover */}
-      {filterMode === "month" && (
-        <BusinessCalendar entries={entries} branches={branches} filterYear={filterYear} filterMonth={filterMonth} />
-      )}
-      {/* Business Calendar — year view: 12-month grid, per-branch totals on hover */}
-      {filterMode === "year" && (
-        <BusinessYearCalendar entries={entries} branches={branches} filterYear={filterYear} />
-      )}
+      {/* Business Calendar — network / branch / staff scope; days in month mode, months in year mode */}
+      <BusinessCalendar mode={filterMode} entries={entries} branches={branches} staff={staff} leaves={leaves}
+        filterYear={filterYear} filterMonth={filterMonth} scope={calScope} setScope={setCalScope} />
 
       <PeriodLoader active={isPending} label={filterMode === "year" ? filterYear : "data"} />
 
@@ -2047,218 +2043,262 @@ function PeriodLoader({ active, label }) {
 }
 
 // ─── Business Calendar ──────────────────────────────────────────────────────
-// Month grid: each day cell shows network-wide Online + Cash business for that
-// date. Hover a day → popover with a per-branch bar breakdown (online + cash),
-// heaviest branch first, so you can see which shops drove the day.
-function BusinessCalendar({ entries, branches = [], filterYear, filterMonth }) {
+// Month view = day grid (Mon-first); year view = 12-month grid. Scope picker:
+//  • network → online + cash per day/month; hover = per-branch split
+//  • branch  → that branch's online + cash; hover = per-staff billing / leave
+//  • staff   → billing + attendance (present / leave, loan shifts tagged);
+//              hover = the day's (or month's) detail
+// Attendance comes from each entry's staff_billing row (present:false carries
+// leave_type) plus approved docs in `leaves` for days with no present row.
+function BusinessCalendar({ mode = "month", entries, branches = [], staff = [], leaves = [], filterYear, filterMonth, scope = "net", setScope }) {
   const [hover, setHover] = useState(null);
-  const prefix = `${filterYear}-${String(filterMonth).padStart(2, "0")}`;
+  const isMonth = mode === "month";
+  const monthPrefix = `${filterYear}-${String(filterMonth).padStart(2, "0")}`;
   const daysInMonth = new Date(filterYear, filterMonth, 0).getDate();
-  // Monday-first: convert JS getDay() (0=Sun) to a Mon=0 … Sun=6 offset.
-  const firstDow = (new Date(filterYear, filterMonth - 1, 1).getDay() + 6) % 7;
+  const N = isMonth ? daysInMonth : 12;
   const NOW2 = new Date();
   const todayStr = `${NOW2.getFullYear()}-${String(NOW2.getMonth() + 1).padStart(2, "0")}-${String(NOW2.getDate()).padStart(2, "0")}`;
-  const nameOf = (id) => (branches.find(b => b.id === id)?.name || "—").replace("V-CUT ", "");
+  const curMonthKey = todayStr.slice(0, 7);
 
-  // Per-day rollup + per-branch breakdown for the hover popover.
-  const byDay = Array.from({ length: daysInMonth }, () => ({ online: 0, cash: 0, total: 0, branches: new Map() }));
+  const short = (n) => (n || "—").replace("V-CUT ", "");
+  const branchesById = new Map(branches.map(b => [b.id, b]));
+  const branchName = (id) => short(branchesById.get(id)?.name);
+  const staffById = new Map(staff.map(s => [s.id, s]));
+  const staffName = (id) => staffById.get(id)?.name || "—";
+
+  const kind = scope === "net" ? "net" : scope.startsWith("b:") ? "branch" : "staff";
+  const scopeId = kind === "net" ? null : scope.slice(2);
+  const selStaff = kind === "staff" ? staffById.get(scopeId) : null;
+  const selBranch = kind === "branch" ? branchesById.get(scopeId) : null;
+
+  const keyOf = (i) => isMonth ? `${monthPrefix}-${String(i + 1).padStart(2, "0")}` : `${filterYear}-${String(i + 1).padStart(2, "0")}`;
+  const bucketOf = (date) => {
+    if (!date) return -1;
+    if (isMonth) {
+      if (!date.startsWith(monthPrefix)) return -1;
+      const d = Number(date.slice(8, 10)) - 1;
+      return d >= 0 && d < N ? d : -1;
+    }
+    if (!date.startsWith(`${filterYear}-`)) return -1;
+    const m = Number(date.slice(5, 7)) - 1;
+    return m >= 0 && m < 12 ? m : -1;
+  };
+
+  const buckets = Array.from({ length: N }, () => ({
+    online: 0, cash: 0, total: 0, rows: new Map(),
+    material: 0, incentive: 0, tips: 0,
+    presentDates: new Set(), leaveDates: new Set(), leaveType: "", leaveReason: "",
+    loan: false,
+  }));
+
   entries.forEach(e => {
-    if (!e.date || !e.date.startsWith(prefix)) return;
-    const d = Number(e.date.slice(8, 10)) - 1;
-    if (d < 0 || d >= daysInMonth) return;
-    const on = Number(e.online) || 0, ca = Number(e.cash) || 0;
-    const cell = byDay[d];
-    cell.online += on; cell.cash += ca; cell.total += on + ca;
+    const i = bucketOf(e.date);
+    if (i < 0) return;
+    const B = buckets[i];
+    if (kind !== "staff") {
+      if (kind === "branch" && e.branch_id !== scopeId) return;
+      const on = Number(e.online) || 0, ca = Number(e.cash) || 0;
+      B.online += on; B.cash += ca; B.total += on + ca;
+      if (kind === "net") {
+        if (!e.branch_id) return;
+        const r = B.rows.get(e.branch_id) || { name: branchName(e.branch_id), online: 0, cash: 0, total: 0 };
+        r.online += on; r.cash += ca; r.total += on + ca;
+        B.rows.set(e.branch_id, r);
+      } else {
+        (e.staff_billing || []).forEach(x => {
+          if (!x || !x.staff_id) return;
+          const r = B.rows.get(x.staff_id) || { name: staffName(x.staff_id), total: 0, present: 0, leave: 0, loan: false, leaveType: "" };
+          if (x.present === false) { r.leave += 1; if (!r.leaveType) r.leaveType = x.leave_type || "Leave"; }
+          else { r.total += Number(x.billing) || 0; r.present += 1; }
+          if (x.loan_flag) r.loan = true;
+          B.rows.set(x.staff_id, r);
+        });
+      }
+      return;
+    }
+    const x = (e.staff_billing || []).find(r => r && r.staff_id === scopeId);
+    if (!x) return;
+    if (x.present === false) {
+      B.leaveDates.add(e.date);
+      if (!B.leaveType) { B.leaveType = x.leave_type || "Leave"; B.leaveReason = x.leave_reason || ""; }
+      return;
+    }
+    const bill = Number(x.billing) || 0;
+    B.total += bill;
+    B.material += Number(x.material) || 0;
+    B.incentive += x.staff_total_inc !== undefined ? (Number(x.staff_total_inc) || 0) : (Number(x.incentive) || 0) + (Number(x.mat_incentive) || 0);
+    B.tips += Number(x.tips) || 0;
+    B.presentDates.add(e.date);
+    if (x.loan_flag) B.loan = true;
     if (e.branch_id) {
-      const r = cell.branches.get(e.branch_id) || { name: nameOf(e.branch_id), online: 0, cash: 0, total: 0 };
-      r.online += on; r.cash += ca; r.total += on + ca;
-      cell.branches.set(e.branch_id, r);
+      const r = B.rows.get(e.branch_id) || { name: branchName(e.branch_id), total: 0, days: 0, loan: false };
+      r.total += bill; r.days += 1; if (x.loan_flag) r.loan = true;
+      B.rows.set(e.branch_id, r);
     }
   });
 
-  const maxDay = Math.max(1, ...byDay.map(c => c.total));
-  const mOnline = byDay.reduce((s, c) => s + c.online, 0);
-  const mCash = byDay.reduce((s, c) => s + c.cash, 0);
-  const mTotal = mOnline + mCash;
-  const monthLabel = new Date(filterYear, filterMonth - 1, 1).toLocaleString("en-US", { month: "long", year: "numeric" });
+  if (kind === "staff") {
+    leaves.forEach(l => {
+      if (!l || l.staff_id !== scopeId || l.status !== "approved") return;
+      const i = bucketOf(l.date);
+      if (i < 0) return;
+      const B = buckets[i];
+      if (B.presentDates.has(l.date)) return;
+      B.leaveDates.add(l.date);
+      if (!B.leaveType) { B.leaveType = l.type || "Leave"; B.leaveReason = l.reason || ""; }
+    });
+  }
+  // A present day wins over a leave flag for the same date.
+  buckets.forEach(B => B.presentDates.forEach(d => B.leaveDates.delete(d)));
+
+  const sum = (f) => buckets.reduce((s, B) => s + f(B), 0);
+  const tOnline = sum(B => B.online), tCash = sum(B => B.cash), tTotal = sum(B => B.total);
+  const tPresent = sum(B => B.presentDates.size), tLeave = sum(B => B.leaveDates.size);
+  const tIncentive = sum(B => B.incentive);
+  const maxVal = Math.max(1, ...buckets.map(B => B.total));
 
   const compact = (n) => {
     if (n >= 10000000) return `₹${(n / 10000000).toFixed(2)}Cr`;
     if (n >= 100000) return `₹${(n / 100000).toFixed(1)}L`;
     if (n >= 1000) return `₹${Math.round(n / 1000)}k`;
-    return `₹${n}`;
+    return `₹${Math.round(n)}`;
   };
 
-  const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-  const cells = [];
-  for (let i = 0; i < firstDow; i++) cells.push(null);
-  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
-  const totalRows = Math.ceil(cells.length / 7);
+  const COLS = isMonth ? 7 : 4;
+  const lead = isMonth ? (new Date(filterYear, filterMonth - 1, 1).getDay() + 6) % 7 : 0;
+  const cells = [...Array(lead).fill(null), ...Array.from({ length: N }, (_, i) => i)];
+  const totalRows = Math.ceil(cells.length / COLS);
+
+  const scopeOptions = [
+    { value: "net", label: "All branches · network" },
+    { value: "__hdr_b", label: "Branches", disabled: true },
+    ...branches.slice().sort((a, b) => short(a.name).localeCompare(short(b.name))).map(b => ({ value: `b:${b.id}`, label: short(b.name) })),
+    { value: "__hdr_s", label: "Staff", disabled: true },
+    ...staff.slice().sort((a, b) => (a.name || "").localeCompare(b.name || "")).map(s => ({ value: `s:${s.id}`, label: `${s.name || "—"} · ${branchName(s.branch_id)}` })),
+  ];
+  const scopeLabel = kind === "net" ? "network-wide" : kind === "branch" ? short(selBranch?.name) : (selStaff?.name || "—");
+  const periodText = isMonth ? new Date(filterYear, filterMonth - 1, 1).toLocaleString("en-US", { month: "long", year: "numeric" }) : String(filterYear);
+  const hoverHint = kind === "net" ? "branch split" : kind === "branch" ? "staff split" : "details";
 
   const Chip = ({ label, value, color }) => (
     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
       <span style={{ width: 8, height: 8, borderRadius: 2, background: color }} />
       <span style={{ fontSize: 10, fontWeight: 700, color: "var(--text3)", textTransform: "uppercase", letterSpacing: 0.8 }}>{label}</span>
-      <span style={{ fontSize: 12, fontWeight: 800, color: "var(--text)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{INR(value)}</span>
+      <span style={{ fontSize: 12, fontWeight: 800, color: "var(--text)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{value}</span>
+    </div>
+  );
+  const Badge = ({ text, color }) => (
+    <span style={{ fontSize: 8.5, fontWeight: 800, letterSpacing: 0.4, textTransform: "uppercase", padding: "2px 5px", borderRadius: 5, color, background: `color-mix(in srgb, ${color} 16%, transparent)`, border: `1px solid color-mix(in srgb, ${color} 35%, transparent)`, whiteSpace: "nowrap" }}>{text}</span>
+  );
+  const SplitBar = ({ a, b, h = 5 }) => {
+    const t = a + b;
+    return (
+      <div style={{ display: "flex", height: h, borderRadius: 3, overflow: "hidden", background: "var(--bg4)" }}>
+        <div style={{ width: `${t ? (a / t) * 100 : 0}%`, background: "var(--accent)" }} />
+        <div style={{ width: `${t ? (b / t) * 100 : 0}%`, background: "var(--green)" }} />
+      </div>
+    );
+  };
+  const KV = ({ k, v, color = "var(--text)" }) => (
+    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, padding: "3px 0", borderBottom: "1px dashed var(--border)" }}>
+      <span style={{ color: "var(--text3)", fontWeight: 600 }}>{k}</span>
+      <span style={{ color, fontWeight: 800, fontFamily: "var(--font-headline, var(--font-outfit))" }}>{v}</span>
     </div>
   );
 
-  return (
-    <Card style={{ padding: 20, overflow: "visible" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
-        <div>
-          <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0, fontFamily: "var(--font-headline, var(--font-outfit))", display: "flex", alignItems: "center", gap: 8 }}>
-            <Icon name="calendar" size={16} /> Business Calendar
-          </h3>
-          <div style={{ fontSize: 11, color: "var(--text3)", fontWeight: 600, marginTop: 3 }}>{monthLabel} · network-wide · hover a day for branch split</div>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-          <Chip label="Online" value={mOnline} color="var(--accent)" />
-          <Chip label="Cash" value={mCash} color="var(--green)" />
-          <Chip label="Total" value={mTotal} color="var(--gold)" />
-        </div>
-      </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6, marginBottom: 6 }}>
-        {DOW.map((w, i) => (
-          <div key={w} style={{ textAlign: "center", fontSize: 10, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: (i === 5 || i === 6) ? "var(--orange)" : "var(--text3)", opacity: 0.8, paddingBottom: 2 }}>{w}</div>
-        ))}
-      </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6 }}>
-        {cells.map((d, idx) => {
-          if (d === null) return <div key={`e${idx}`} />;
-          const cell = byDay[d - 1];
-          const dateStr = `${prefix}-${String(d).padStart(2, "0")}`;
-          const isToday = dateStr === todayStr;
-          const isFuture = dateStr > todayStr;
-          const has = cell.total > 0;
-          const intensity = has ? 0.1 + 0.55 * (cell.total / maxDay) : 0;
-          const rowIdx = Math.floor(idx / 7);
-          const above = rowIdx >= totalRows - 2;
-          const rows = Array.from(cell.branches.values()).sort((a, b) => b.total - a.total);
-          const bMax = Math.max(1, ...rows.map(r => r.total));
-          const showHover = hover === d && has;
-          return (
-            <div key={d}
-              onMouseEnter={() => setHover(d)} onMouseLeave={() => setHover(h => (h === d ? null : h))}
-              style={{
-                position: "relative", minHeight: 74, borderRadius: 10, padding: "7px 8px",
-                background: has ? `rgba(var(--accent-rgb), ${intensity})` : "var(--bg3)",
-                border: isToday ? "1.5px solid var(--accent)" : "1px solid var(--border)",
-                opacity: isFuture ? 0.4 : 1, cursor: has ? "pointer" : "default",
-                display: "flex", flexDirection: "column", justifyContent: "space-between",
-                transition: "transform .12s, box-shadow .12s",
-                transform: showHover ? "translateY(-2px)" : "none",
-                boxShadow: showHover ? "0 10px 26px rgba(0,0,0,0.4)" : "none",
-                zIndex: showHover ? 5 : 1,
-              }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: 11, fontWeight: 800, color: isToday ? "var(--accent)" : "var(--text3)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{d}</span>
-                {isToday && <span style={{ fontSize: 7, fontWeight: 800, color: "var(--accent)", textTransform: "uppercase", letterSpacing: 0.5 }}>Today</span>}
-              </div>
-              {has ? (
-                <>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text)", fontFamily: "var(--font-headline, var(--font-outfit))", lineHeight: 1 }}>{compact(cell.total)}</div>
-                  <div style={{ display: "flex", height: 4, borderRadius: 3, overflow: "hidden", background: "var(--bg4)" }}>
-                    <div style={{ width: `${cell.total ? (cell.online / cell.total) * 100 : 0}%`, background: "var(--accent)" }} />
-                    <div style={{ width: `${cell.total ? (cell.cash / cell.total) * 100 : 0}%`, background: "var(--green)" }} />
-                  </div>
-                </>
-              ) : (
-                <div style={{ fontSize: 10, color: "var(--text3)", opacity: 0.5 }}>{isFuture ? "" : "—"}</div>
-              )}
-
-              {showHover && (
-                <div
-                  onWheel={(ev) => ev.stopPropagation()}
-                  style={{
-                  position: "absolute", left: "50%", transform: "translateX(-50%)",
-                  // Attach directly to the cell (no gap) so the pointer can travel
-                  // into the popover without leaving the cell's hover subtree.
-                  [above ? "bottom" : "top"]: "100%",
-                  width: 264, maxHeight: 300, overflowY: "auto", overscrollBehavior: "contain", zIndex: 20,
-                  background: "var(--bg2)", border: "1px solid var(--border2)", borderRadius: 12,
-                  boxShadow: "0 18px 40px rgba(0,0,0,0.5)",
-                  padding: 12, [above ? "paddingBottom" : "paddingTop"]: 14, cursor: "default",
-                }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 2 }}>
-                    <span style={{ fontSize: 12, fontWeight: 800, color: "var(--text)" }}>{new Date(filterYear, filterMonth - 1, d).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" })}</span>
-                    <span style={{ fontSize: 13, fontWeight: 800, color: "var(--gold)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{INR(cell.total)}</span>
-                  </div>
-                  <div style={{ display: "flex", gap: 12, marginBottom: 8 }}>
-                    <span style={{ fontSize: 10, fontWeight: 700, color: "var(--accent)" }}>● Online {INR(cell.online)}</span>
-                    <span style={{ fontSize: 10, fontWeight: 700, color: "var(--green)" }}>● Cash {INR(cell.cash)}</span>
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                    {rows.map((r, i) => (
-                      <div key={i}>
-                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 2 }}>
-                          <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--text2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 150 }}>{r.name}</span>
-                          <span style={{ fontSize: 10.5, fontWeight: 800, color: "var(--text)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{compact(r.total)}</span>
-                        </div>
-                        <div style={{ display: "flex", height: 7, borderRadius: 4, overflow: "hidden", background: "var(--bg4)", width: `${Math.max(6, (r.total / bMax) * 100)}%` }}>
-                          <div style={{ width: `${r.total ? (r.online / r.total) * 100 : 0}%`, background: "var(--accent)" }} />
-                          <div style={{ width: `${r.total ? (r.cash / r.total) * 100 : 0}%`, background: "var(--green)" }} />
-                        </div>
+  const renderPopover = (B, i) => {
+    const title = isMonth
+      ? new Date(filterYear, filterMonth - 1, i + 1).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" })
+      : new Date(filterYear, i, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+    if (kind === "staff") {
+      const present = B.presentDates.size, leave = B.leaveDates.size;
+      const rows = Array.from(B.rows.values()).sort((a, b) => b.total - a.total);
+      const rMax = Math.max(1, ...rows.map(r => r.total));
+      return (
+        <>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
+            <span style={{ fontSize: 12, fontWeight: 800, color: "var(--text)" }}>{title}</span>
+            {isMonth
+              ? (present ? <Badge text={B.loan ? "Present · Loan" : "Present"} color="var(--green)" /> : <Badge text={`Leave · ${B.leaveType}`} color="var(--orange)" />)
+              : <span style={{ fontSize: 13, fontWeight: 800, color: "var(--gold)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{INR(B.total)}</span>}
+          </div>
+          {isMonth ? (
+            present ? (
+              <>
+                <KV k="Branch" v={rows.map(r => r.name + (r.loan ? " (loan)" : "")).join(", ") || "—"} />
+                <KV k="Billing" v={INR(B.total)} color="var(--gold)" />
+                <KV k="Material" v={INR(B.material)} />
+                <KV k="Incentive" v={INR(Math.round(B.incentive))} color="var(--green)" />
+                <KV k="Tips" v={INR(B.tips)} />
+              </>
+            ) : (
+              <>
+                <KV k="Status" v={B.leaveType} color="var(--orange)" />
+                {B.leaveReason ? <KV k="Reason" v={B.leaveReason} /> : null}
+              </>
+            )
+          ) : (
+            <>
+              <KV k="Present" v={`${present} day${present === 1 ? "" : "s"}`} color="var(--green)" />
+              <KV k="Leave" v={`${leave} day${leave === 1 ? "" : "s"}`} color="var(--orange)" />
+              <KV k="Material" v={INR(B.material)} />
+              <KV k="Incentive" v={INR(Math.round(B.incentive))} color="var(--green)" />
+              <KV k="Tips" v={INR(B.tips)} />
+              {rows.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 7, marginTop: 10 }}>
+                  <div style={{ fontSize: 9.5, fontWeight: 800, color: "var(--text3)", letterSpacing: 1, textTransform: "uppercase" }}>Billing by branch</div>
+                  {rows.map((r, k) => (
+                    <div key={k}>
+                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 2 }}>
+                        <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--text2)" }}>{r.name}{r.loan ? " · loan" : ""} · {r.days}d</span>
+                        <span style={{ fontSize: 10.5, fontWeight: 800, color: "var(--text)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{compact(r.total)}</span>
                       </div>
-                    ))}
-                  </div>
+                      <div style={{ height: 7, borderRadius: 4, background: "var(--accent)", width: `${Math.max(6, (r.total / rMax) * 100)}%` }} />
+                    </div>
+                  ))}
                 </div>
               )}
-            </div>
-          );
-        })}
-      </div>
-    </Card>
-  );
-}
-
-// ─── Business Calendar (year mode) ──────────────────────────────────────────
-// 12-month grid for the selected year. Each month cell shows network-wide
-// Online + Cash business; hover → per-branch totals for that month.
-function BusinessYearCalendar({ entries, branches = [], filterYear }) {
-  const [hover, setHover] = useState(null);
-  const prefix = `${filterYear}-`;
-  const NOW2 = new Date();
-  const curY = NOW2.getFullYear(), curM = NOW2.getMonth();
-  const nameOf = (id) => (branches.find(b => b.id === id)?.name || "—").replace("V-CUT ", "");
-
-  const byMonth = Array.from({ length: 12 }, () => ({ online: 0, cash: 0, total: 0, branches: new Map() }));
-  entries.forEach(e => {
-    if (!e.date || !e.date.startsWith(prefix)) return;
-    const m = Number(e.date.slice(5, 7)) - 1;
-    if (m < 0 || m > 11) return;
-    const on = Number(e.online) || 0, ca = Number(e.cash) || 0;
-    const cell = byMonth[m];
-    cell.online += on; cell.cash += ca; cell.total += on + ca;
-    if (e.branch_id) {
-      const r = cell.branches.get(e.branch_id) || { name: nameOf(e.branch_id), online: 0, cash: 0, total: 0 };
-      r.online += on; r.cash += ca; r.total += on + ca;
-      cell.branches.set(e.branch_id, r);
+            </>
+          )}
+        </>
+      );
     }
-  });
-
-  const maxMonth = Math.max(1, ...byMonth.map(c => c.total));
-  const yOnline = byMonth.reduce((s, c) => s + c.online, 0);
-  const yCash = byMonth.reduce((s, c) => s + c.cash, 0);
-  const yTotal = yOnline + yCash;
-
-  const compact = (n) => {
-    if (n >= 10000000) return `₹${(n / 10000000).toFixed(2)}Cr`;
-    if (n >= 100000) return `₹${(n / 100000).toFixed(1)}L`;
-    if (n >= 1000) return `₹${Math.round(n / 1000)}k`;
-    return `₹${n}`;
+    const rows = Array.from(B.rows.values()).sort((a, b) => (b.total - a.total) || ((b.present || 0) - (a.present || 0)));
+    const rMax = Math.max(1, ...rows.map(r => r.total));
+    return (
+      <>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 2 }}>
+          <span style={{ fontSize: 12, fontWeight: 800, color: "var(--text)" }}>{title}</span>
+          <span style={{ fontSize: 13, fontWeight: 800, color: "var(--gold)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{INR(B.total)}</span>
+        </div>
+        <div style={{ display: "flex", gap: 12, marginBottom: 8 }}>
+          <span style={{ fontSize: 10, fontWeight: 700, color: "var(--accent)" }}>● Online {INR(B.online)}</span>
+          <span style={{ fontSize: 10, fontWeight: 700, color: "var(--green)" }}>● Cash {INR(B.cash)}</span>
+        </div>
+        {kind === "branch" && rows.length > 0 && (
+          <div style={{ fontSize: 9.5, fontWeight: 800, color: "var(--text3)", letterSpacing: 1, textTransform: "uppercase", marginBottom: 6 }}>Staff billing</div>
+        )}
+        <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+          {rows.map((r, k) => (
+            <div key={k}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 2, gap: 6 }}>
+                <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--text2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 140 }}>{r.name}</span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                  {kind === "branch" && r.loan && <Badge text="Loan" color="var(--blue)" />}
+                  {kind === "branch" && r.leave > 0 && <Badge text={isMonth ? r.leaveType : `L ${r.leave}`} color="var(--orange)" />}
+                  {kind === "branch" && !isMonth && r.present > 0 && <Badge text={`P ${r.present}`} color="var(--green)" />}
+                  <span style={{ fontSize: 10.5, fontWeight: 800, color: "var(--text)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{r.total ? compact(r.total) : "—"}</span>
+                </span>
+              </div>
+              {r.total > 0 && (kind === "net"
+                ? <div style={{ width: `${Math.max(6, (r.total / rMax) * 100)}%` }}><SplitBar a={r.online} b={r.cash} h={7} /></div>
+                : <div style={{ height: 7, borderRadius: 4, background: "var(--accent)", width: `${Math.max(6, (r.total / rMax) * 100)}%` }} />)}
+            </div>
+          ))}
+        </div>
+      </>
+    );
   };
-
-  const COLS = 4, totalRows = 3;
-  const Chip = ({ label, value, color }) => (
-    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-      <span style={{ width: 8, height: 8, borderRadius: 2, background: color }} />
-      <span style={{ fontSize: 10, fontWeight: 700, color: "var(--text3)", textTransform: "uppercase", letterSpacing: 0.8 }}>{label}</span>
-      <span style={{ fontSize: 12, fontWeight: 800, color: "var(--text)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{INR(value)}</span>
-    </div>
-  );
 
   return (
     <Card style={{ padding: 20, overflow: "visible" }}>
@@ -2267,90 +2307,112 @@ function BusinessYearCalendar({ entries, branches = [], filterYear }) {
           <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0, fontFamily: "var(--font-headline, var(--font-outfit))", display: "flex", alignItems: "center", gap: 8 }}>
             <Icon name="calendar" size={16} /> Business Calendar
           </h3>
-          <div style={{ fontSize: 11, color: "var(--text3)", fontWeight: 600, marginTop: 3 }}>{filterYear} · network-wide · hover a month for branch split</div>
+          <div style={{ fontSize: 11, color: "var(--text3)", fontWeight: 600, marginTop: 3 }}>{periodText} · {scopeLabel} · hover a {isMonth ? "day" : "month"} for {hoverHint}</div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-          <Chip label="Online" value={yOnline} color="var(--accent)" />
-          <Chip label="Cash" value={yCash} color="var(--green)" />
-          <Chip label="Total" value={yTotal} color="var(--gold)" />
+        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          <SearchSelect value={scope} onChange={(v) => { if (v && !String(v).startsWith("__hdr")) { setHover(null); setScope?.(v); } }}
+            options={scopeOptions} minWidth={230} ariaLabel="Calendar scope" />
+          {kind === "staff" ? (
+            <>
+              <Chip label="Billing" value={INR(tTotal)} color="var(--gold)" />
+              <Chip label="Present" value={`${tPresent}d`} color="var(--green)" />
+              <Chip label="Leave" value={`${tLeave}d`} color="var(--orange)" />
+              <Chip label="Incentive" value={INR(Math.round(tIncentive))} color="var(--accent)" />
+            </>
+          ) : (
+            <>
+              <Chip label="Online" value={INR(tOnline)} color="var(--accent)" />
+              <Chip label="Cash" value={INR(tCash)} color="var(--green)" />
+              <Chip label="Total" value={INR(tTotal)} color="var(--gold)" />
+            </>
+          )}
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: `repeat(${COLS}, 1fr)`, gap: 10 }}>
-        {byMonth.map((cell, m) => {
-          const label = new Date(filterYear, m, 1).toLocaleString("en-US", { month: "short" });
-          const isCur = filterYear === curY && m === curM;
-          const isFuture = filterYear > curY || (filterYear === curY && m > curM);
-          const has = cell.total > 0;
-          const intensity = has ? 0.1 + 0.55 * (cell.total / maxMonth) : 0;
-          const rowIdx = Math.floor(m / COLS);
-          const above = rowIdx >= totalRows - 1;
-          const rows = Array.from(cell.branches.values()).sort((a, b) => b.total - a.total);
-          const bMax = Math.max(1, ...rows.map(r => r.total));
-          const showHover = hover === m && has;
+      {isMonth && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6, marginBottom: 6 }}>
+          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w, i) => (
+            <div key={w} style={{ textAlign: "center", fontSize: 10, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: i >= 5 ? "var(--orange)" : "var(--text3)", opacity: 0.8, paddingBottom: 2 }}>{w}</div>
+          ))}
+        </div>
+      )}
+
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${COLS}, 1fr)`, gap: isMonth ? 6 : 10 }}>
+        {cells.map((i, idx) => {
+          if (i === null) return <div key={`e${idx}`} />;
+          const B = buckets[i];
+          const key = keyOf(i);
+          const isNow = isMonth ? key === todayStr : key === curMonthKey;
+          const isFuture = isMonth ? key > todayStr : key > curMonthKey;
+          const present = B.presentDates.size, leave = B.leaveDates.size;
+          const offRoster = kind === "staff" && selStaff && (
+            (selStaff.join && (isMonth ? key < selStaff.join : key < String(selStaff.join).slice(0, 7))) ||
+            (selStaff.exit_date && (isMonth ? key > selStaff.exit_date : key > String(selStaff.exit_date).slice(0, 7)))
+          );
+          const has = kind === "staff" ? (present + leave) > 0 : B.total > 0;
+          let bg = "var(--bg3)";
+          if (kind !== "staff" && has) bg = `rgba(var(--accent-rgb), ${0.1 + 0.55 * (B.total / maxVal)})`;
+          else if (kind === "staff" && present) bg = `color-mix(in srgb, var(--green) ${Math.round(12 + 40 * (B.total / maxVal))}%, var(--bg3))`;
+          else if (kind === "staff" && leave) bg = "color-mix(in srgb, var(--orange) 18%, var(--bg3))";
+          const rowIdx = Math.floor(idx / COLS), col = idx % COLS;
+          const above = rowIdx >= totalRows - (isMonth ? 2 : 1);
+          const showHover = hover === i && has;
+          const label = isMonth ? String(i + 1) : new Date(filterYear, i, 1).toLocaleString("en-US", { month: "short" });
           return (
-            <div key={m}
-              onMouseEnter={() => setHover(m)} onMouseLeave={() => setHover(h => (h === m ? null : h))}
+            <div key={i}
+              onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(h => (h === i ? null : h))}
               style={{
-                position: "relative", minHeight: 92, borderRadius: 12, padding: "11px 12px",
-                background: has ? `rgba(var(--accent-rgb), ${intensity})` : "var(--bg3)",
-                border: isCur ? "1.5px solid var(--accent)" : "1px solid var(--border)",
-                opacity: isFuture ? 0.4 : 1, cursor: has ? "pointer" : "default",
-                display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 8,
+                position: "relative", minHeight: isMonth ? 74 : 92, borderRadius: isMonth ? 10 : 12, padding: isMonth ? "7px 8px" : "11px 12px",
+                background: bg,
+                border: isNow ? "1.5px solid var(--accent)" : "1px solid var(--border)",
+                opacity: isFuture || offRoster ? 0.4 : 1, cursor: has ? "pointer" : "default",
+                display: "flex", flexDirection: "column", justifyContent: "space-between", gap: isMonth ? 0 : 8,
                 transition: "transform .12s, box-shadow .12s",
                 transform: showHover ? "translateY(-2px)" : "none",
                 boxShadow: showHover ? "0 10px 26px rgba(0,0,0,0.4)" : "none",
                 zIndex: showHover ? 5 : 1,
               }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: 13, fontWeight: 800, color: isCur ? "var(--accent)" : "var(--text2)", textTransform: "uppercase", letterSpacing: 0.5 }}>{label}</span>
-                {isCur && <span style={{ fontSize: 8, fontWeight: 800, color: "var(--accent)", textTransform: "uppercase", letterSpacing: 0.5 }}>Now</span>}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
+                <span style={{ fontSize: isMonth ? 11 : 13, fontWeight: 800, color: isNow ? "var(--accent)" : (isMonth ? "var(--text3)" : "var(--text2)"), textTransform: "uppercase", letterSpacing: isMonth ? 0 : 0.5, fontFamily: "var(--font-headline, var(--font-outfit))" }}>{label}</span>
+                {kind === "staff" && isMonth && present > 0 && <Badge text={B.loan ? "Loan" : "P"} color={B.loan ? "var(--blue)" : "var(--green)"} />}
+                {kind === "staff" && isMonth && !present && leave > 0 && <Badge text="L" color="var(--orange)" />}
+                {isNow && !(kind === "staff" && isMonth && has) && <span style={{ fontSize: isMonth ? 7 : 8, fontWeight: 800, color: "var(--accent)", textTransform: "uppercase", letterSpacing: 0.5 }}>{isMonth ? "Today" : "Now"}</span>}
               </div>
-              {has ? (
+              {kind === "staff" ? (
+                present > 0 ? (
+                  <>
+                    <div style={{ fontSize: isMonth ? 13 : 17, fontWeight: 800, color: "var(--text)", fontFamily: "var(--font-headline, var(--font-outfit))", lineHeight: 1 }}>{compact(B.total)}</div>
+                    {!isMonth && <div style={{ fontSize: 10, fontWeight: 700, color: "var(--text2)" }}><span style={{ color: "var(--green)" }}>P {present}</span> · <span style={{ color: "var(--orange)" }}>L {leave}</span></div>}
+                  </>
+                ) : leave > 0 ? (
+                  <div style={{ fontSize: isMonth ? 10 : 12, fontWeight: 800, color: "var(--orange)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{isMonth ? B.leaveType : `Leave ${leave}d`}</div>
+                ) : (
+                  <div style={{ fontSize: 10, color: "var(--text3)", opacity: 0.5 }}>{isFuture ? "" : offRoster ? "off roster" : "—"}</div>
+                )
+              ) : has ? (
                 <>
-                  <div style={{ fontSize: 17, fontWeight: 800, color: "var(--text)", fontFamily: "var(--font-headline, var(--font-outfit))", lineHeight: 1 }}>{compact(cell.total)}</div>
-                  <div style={{ display: "flex", height: 5, borderRadius: 3, overflow: "hidden", background: "var(--bg4)" }}>
-                    <div style={{ width: `${cell.total ? (cell.online / cell.total) * 100 : 0}%`, background: "var(--accent)" }} />
-                    <div style={{ width: `${cell.total ? (cell.cash / cell.total) * 100 : 0}%`, background: "var(--green)" }} />
-                  </div>
+                  <div style={{ fontSize: isMonth ? 13 : 17, fontWeight: 800, color: "var(--text)", fontFamily: "var(--font-headline, var(--font-outfit))", lineHeight: 1 }}>{compact(B.total)}</div>
+                  <SplitBar a={B.online} b={B.cash} h={isMonth ? 4 : 5} />
                 </>
               ) : (
-                <div style={{ fontSize: 11, color: "var(--text3)", opacity: 0.5 }}>{isFuture ? "" : "— no business"}</div>
+                <div style={{ fontSize: isMonth ? 10 : 11, color: "var(--text3)", opacity: 0.5 }}>{isFuture ? "" : (isMonth ? "—" : "— no business")}</div>
               )}
 
               {showHover && (
                 <div
                   onWheel={(ev) => ev.stopPropagation()}
                   style={{
-                    position: "absolute", left: "50%", transform: "translateX(-50%)",
+                    position: "absolute",
+                    ...(col === 0 ? { left: 0 } : col === COLS - 1 ? { right: 0 } : { left: "50%", transform: "translateX(-50%)" }),
+                    // Attached flush to the cell (no gap) so the pointer can travel
+                    // into the popover without leaving the cell's hover subtree.
                     [above ? "bottom" : "top"]: "100%",
-                    width: 264, maxHeight: 300, overflowY: "auto", overscrollBehavior: "contain", zIndex: 20,
+                    width: 268, maxHeight: 320, overflowY: "auto", overscrollBehavior: "contain", zIndex: 20,
                     background: "var(--bg2)", border: "1px solid var(--border2)", borderRadius: 12,
                     boxShadow: "0 18px 40px rgba(0,0,0,0.5)",
                     padding: 12, [above ? "paddingBottom" : "paddingTop"]: 14, cursor: "default",
                   }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 2 }}>
-                    <span style={{ fontSize: 12, fontWeight: 800, color: "var(--text)" }}>{new Date(filterYear, m, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" })}</span>
-                    <span style={{ fontSize: 13, fontWeight: 800, color: "var(--gold)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{INR(cell.total)}</span>
-                  </div>
-                  <div style={{ display: "flex", gap: 12, marginBottom: 8 }}>
-                    <span style={{ fontSize: 10, fontWeight: 700, color: "var(--accent)" }}>● Online {INR(cell.online)}</span>
-                    <span style={{ fontSize: 10, fontWeight: 700, color: "var(--green)" }}>● Cash {INR(cell.cash)}</span>
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                    {rows.map((r, i) => (
-                      <div key={i}>
-                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 2 }}>
-                          <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--text2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 150 }}>{r.name}</span>
-                          <span style={{ fontSize: 10.5, fontWeight: 800, color: "var(--text)", fontFamily: "var(--font-headline, var(--font-outfit))" }}>{compact(r.total)}</span>
-                        </div>
-                        <div style={{ display: "flex", height: 7, borderRadius: 4, overflow: "hidden", background: "var(--bg4)", width: `${Math.max(6, (r.total / bMax) * 100)}%` }}>
-                          <div style={{ width: `${r.total ? (r.online / r.total) * 100 : 0}%`, background: "var(--accent)" }} />
-                          <div style={{ width: `${r.total ? (r.cash / r.total) * 100 : 0}%`, background: "var(--green)" }} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  {renderPopover(B, i)}
                 </div>
               )}
             </div>
